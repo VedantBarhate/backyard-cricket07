@@ -1,0 +1,48 @@
+# Local game files and proprietary-derived runtime
+/Cricket07-Lite/
+/Cricket07-Runtime/
+
+# Upstream reference checkout with its own Git history
+/cricket07-browser/
+
+# Private working inputs and generated game artifacts
+/.local/
+/local-assets/
+/local-runtime/
+/private-build/
+/out_all/
+/out_trace/
+**/*.[eE][xX][eE]
+**/*.[gG][oO][bB]
+**/*.wasm
+**/*.wasm.*
+**/cricket07.js
+**/recomp.js
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+.vercel/
+
+# Dependencies and generated tooling output
+node_modules/
+dist/
+build/
+build_web/
+coverage/
+.cache/
+__pycache__/
+.venv/
+*.pyc
+*.log
+playwright-report/
+test-results/
+*.tgz
+
+# OS and editor files
+.DS_Store
+Thumbs.db

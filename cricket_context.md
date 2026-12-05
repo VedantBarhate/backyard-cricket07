@@ -1,0 +1,335 @@
+# Backyard Cricket 07 — Project Context
+
+> Phase 3 of the Backyard ecosystem | Working specification for Codex and other coding agents
+
+## 1. Mission
+
+Build `backyard-cricket07`, an independent, self-hostable browser application that adapts the existing Cricket 07 browser port to use the Backyard Connect multiplayer framework.
+
+The aim is **not to recreate EA Sports Cricket 07**, port it from scratch, or write another networking framework. The aim is to reuse the existing browser port, preserve its gameplay and deterministic multiplayer engine, and integrate the released Backyard Connect SDK for private two-player matches.
+
+The intended final experience is:
+
+**Fork → Configure → Deploy → Import compatible game files → Create/join using Smart Room Code → Play.**
+
+Each player should eventually be able to deploy their own copy, keep their own game files in their browser, and play with a friend on a separate compatible deployment. This deployment experience is a target, not a verified feature. The distribution and initialization of the proprietary-derived runtime must be resolved lawfully before a public release can be considered complete.
+
+## 2. Backyard ecosystem and references
+
+| Project | Role | Status |
+|---|---|---|
+| `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
+| `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
+| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Federation | Starting |
+
+References:
+
+- Framework: https://github.com/VedantBarhate/backyard-connect
+- Released SDK: https://github.com/VedantBarhate/backyard-connect/releases/download/v0.1.0-alpha.0/backyard-connect-0.1.0-alpha.0.tgz
+- Football integration reference: https://github.com/VedantBarhate/backyard-football
+- Original Cricket 07 browser port: https://github.com/Dhaiwat10/cricket07-browser
+- Original live browser port: https://cricket07.dhaiwat.com/
+
+The upstream Cricket 07 README describes a bring-your-own-game project, an MIT-licensed port, WebAssembly/WebGPU execution, local browser file storage and deterministic lockstep online play. It explicitly excludes the original game and game code from its repository. The generated build is derived from proprietary game code; the port's MIT license does not grant rights to that code or EA's assets.
+
+The upstream README was accessible when preparing this context. The current Backyard Connect repository source was not accessible in that review. Verify the exact SDK package contents, exports and configuration from the released artifact and local documentation rather than assuming API names. Treat the local upstream clone as the primary technical reference and record its actual commit.
+
+## 3. Existing local workspace — do not rearrange yet
+
+The owner has created `D:\backyard-cricket07` and moved three folders into it. The expected layout is:
+
+```text
+D:\backyard-cricket07\
+├── cricket_context.md
+├── Cricket07-Lite\
+│   ├── cricket07.cracked.exe    # exact spelling to verify
+│   ├── Audio\
+│   └── Data\
+│       ├── controlstypes.csv    # exact spelling to verify
+│       ├── ico\
+│       ├── data.gob
+│       └── motion\
+├── Cricket07-Runtime\
+│   ├── cricket07.js
+│   └── cricket07.06b94ea160aa.wasm
+└── cricket07-browser\          # upstream Git clone; may contain its own .git
+```
+
+These are owner-reported paths and contents, not an independently inspected filesystem. Verify folder names, capitalization, exact files, sizes, and whether the source clone is intact before relying on them.
+
+### 3.1 Game assets
+
+The owner previously downloaded the Lite edition from the live browser port and exported its locally stored game directory. Reported contents include the Windows executable (approximately 4.15 MB), `Data/data.gob` (approximately 325 MB), `Audio/`, and other resources.
+
+The executable was reported with a name resembling `cricket07.cracket.exe` or `cricket07.cracked.exe`. Do not silently correct or rename it. The exact name, binary identity, completeness, safety and lawful provenance are unverified. Do not execute it on Windows, bypass copy protection, obtain cracks, or instruct users to do so. File size alone proves neither compatibility nor authorization.
+
+### 3.2 Existing browser runtime
+
+The owner observed the following files in Chrome DevTools while the live game was running:
+
+| Observed path | Likely role |
+|---|---|
+| `/build/cricket07.06b94ea160aa.wasm` | Compiled game logic |
+| `/build/cricket07.js` | Matching JavaScript/WASM glue and worker entry |
+| `/c07.js` | Browser loader |
+| `/netplay.js` | Online play integration |
+| `/audio-worklet.js` | Browser audio processing |
+| `/download-worker.js` | Asset download worker |
+| `/sw.js` | Service worker/cache |
+
+Repeated runtime requests were visible. The reported WASM transfer size was around 6,318 kB, possibly compressed; it is not a verified on-disk or decoded size. The two runtime files are expected to be in `Cricket07-Runtime/`; verify them locally. The loader, workers and netplay files in the upstream source may differ from the deployed website. Do not assume that a matching filename means matching ABI or build version.
+
+The downloaded files are not an approved redistributable SDK. Their accessibility on a website is not evidence of permission to republish or reuse them. Keep them private and out of tracked files, builds served to others, CI artifacts and release bundles until applicable rights are established.
+
+### 3.3 Upstream source
+
+`cricket07-browser/` is a reference checkout, not yet the final Backyard application. Preserve its original Git metadata and license. Do not delete, overwrite, recursively add or accidentally turn it into an undocumented submodule of the new repository.
+
+Inspect the actual upstream README, LICENSE, `web/serve.py`, `web/make_site.sh`, `build_web.sh`, loader, netplay code, `host/netplay.c`, scheduler and server code where present. Record the source commit, local modifications, runtime paths and interfaces. Paths listed here are investigation starting points, not an exhaustive or guaranteed file list.
+
+## 4. Chosen technical approach
+
+### Approach A — precompiled runtime first (selected)
+
+Try to establish an independent localhost baseline using a compatible, authorized precompiled WebAssembly runtime and the upstream open-source web application. This avoids installing Ghidra and Emscripten if the existing runtime is compatible and may be used for the intended purpose.
+
+1. Inventory the three directories without executing or changing game binaries.
+2. Verify provenance, permissions and compatibility requirements.
+3. Inspect the runtime JavaScript and upstream loader for expected module initialization, WASM file resolution, worker loading, exported functions, memory and threading requirements, filesystem mounts, audio and netplay interfaces.
+4. Determine which support files are required and whether their versions match. Compare hashes for identity, not as proof of authorization or safety.
+5. Propose the smallest documented local-only integration that can run without contacting the original public game site or its asset delivery services.
+6. After approval and confirmation of appropriate usage rights, test the setup with a compatible game copy and runtime.
+
+The upstream README documents `python3 web/serve.py` from the repository root and `http://localhost:8007/` for local play. It also documents an `?exe=YourName.exe` option for alternative executable names. Inspect the local implementation before prescribing the exact command and paths. The upstream build uses generated `recomp` artifacts; the observed live filenames differ. Do not rename files blindly or patch binary code to force a match.
+
+### Approach B — local source build (fallback, not approved yet)
+
+If Approach A is incompatible, cannot be authorized, or cannot support required netplay interfaces, stop and report the blocker. Propose a legitimate bring-your-own-game build using the upstream toolchain, or obtain a compatible authorized runtime from the developer/rightsholder. Do not start recompilation without approval.
+
+The upstream build is documented for Apple Silicon macOS with Ghidra, Python and Emscripten. Windows 11 is the owner's environment; WSL2 is a possible adaptation path, not a verified solution. The supported executable profile must be checked; do not bypass validation or DRM.
+
+## 5. Target architecture: Federation
+
+Use **Backyard Connect Federation** as the final multiplayer mode. Rooms may be used as a temporary integration milestone to isolate transport issues. Supporting both modes in the public game is not a V1 requirement.
+
+Why Federation:
+
+- Each friend maintains a permanent personal website and independent deployment.
+- Each browser imports its own game data once into origin-specific storage (OPFS or the upstream equivalent).
+- Players can use their own existing import when playing other friends, without switching origins or transferring the game assets.
+- It demonstrates the second major Backyard Connect module; Football already demonstrates Rooms.
+
+Rooms is technically sufficient for one pair using one shared site and is simpler to deploy. Federation is chosen for independent personal origins, not for an inherent latency advantage.
+
+```text
+Player A                                Player B
+own Vercel deployment                   own Vercel deployment
+own backend + Redis                     own backend + Redis
+        |                                       |
+Browser A                               Browser B
+local authorized runtime + assets       local authorized runtime + assets
+Cricket 07 simulation                   Cricket 07 simulation
+        |                                       |
+Backyard Connect Federation <--- Smart Room Code ---> Federation
+        |                                       |
+        +------ WebRTC data channels -----------+
+                direct when possible
+                optional TURN relay
+```
+
+The diagram is conceptual. Each independent deployment has its own configuration and backend. Verify the released SDK's actual allocation of admission, signaling, invitation validation, seat roles and cross-origin coordination. Do not design a second Smart Room Code protocol.
+
+No required central Backyard-operated service, account or shared game server. No mandatory paid provider for the base deployment. Vercel and Upstash are the proposed hosting/coordination services; verify plan limits, licensing/terms, configuration and build constraints before promising free deployment. Optional TURN uses the framework's supported provider configuration; Turnix was previously discussed, but exact released support and current plans must be checked. A direct path is not guaranteed on restrictive networks.
+
+## 6. Preserve Cricket 07 multiplayer semantics
+
+Do **not** copy Football's host-authoritative state-snapshot design. Cricket 07's port already implements deterministic lockstep, which must remain intact.
+
+Both browsers run their own game instance. The two instances exchange the inputs required by the same simulation frames and advance according to the existing synchronization protocol. The upstream README identifies a deterministic scheduler, frame input exchange and periodic memory hash comparison. These components are the baseline for multiplayer correctness.
+
+Preserve:
+
+- Existing frame/tick identifiers, input delay, input ordering and synchronization rules.
+- Existing memory hash/desync detection and compatibility checks.
+- Existing player role and controller mapping, match startup and reset behavior.
+- Existing WebAssembly/worker, WebGPU, audio, keyboard, gamepad and supported mobile-control behavior where applicable.
+- Existing solo play without requiring multiplayer credentials.
+
+Inspect the actual upstream network packet format and message semantics before designing an adapter. Required messages must not be silently dropped, reordered or delayed beyond protocol assumptions. Use the SDK delivery mode appropriate to each existing message class; do not assume unreliable delivery is safe for lockstep. Retain bounded buffering, validation, timeouts and backpressure. If an essential feature is unavailable in the SDK, report it and request an explicit architectural decision instead of editing the released dependency or adding an unapproved relay.
+
+Both peers must have compatible application protocol, runtime/build and game-file versions. Define and verify compatibility using the port's mechanisms or a documented non-sensitive compatibility fingerprint. A matching filename, Lite label or file size is not enough. Do not exchange proprietary data to perform a compatibility check.
+
+## 7. SDK dependency — pinned release
+
+Use the same exact version already selected for Backyard Football:
+
+```bash
+pnpm add https://github.com/VedantBarhate/backyard-connect/releases/download/v0.1.0-alpha.0/backyard-connect-0.1.0-alpha.0.tgz
+```
+
+npm equivalent:
+
+```bash
+npm install https://github.com/VedantBarhate/backyard-connect/releases/download/v0.1.0-alpha.0/backyard-connect-0.1.0-alpha.0.tgz
+```
+
+The command is for the approved integration stage, **not the initial inventory**. Prefer pnpm for consistency with the Backyard projects. Respect an established upstream toolchain where practical and document the choice before adding tooling. Verify actual npm package name, entry points, types, runtime support, server adapters, dependency installation and license. Commit the application manifest and selected package-manager lockfile, not `node_modules`, a downloaded tarball, or copied SDK source. Public deployment must be able to install the pinned release without local absolute paths or private credentials. Report unavailable release assets, API gaps or proposed upgrades; obtain approval before changing versions.
+
+Use upstream Rooms/Federation examples and the Football integration as references. Reuse framework functionality for auth, rooms/invites, readiness, signaling, connection status and WebRTC. Integrate via a small application-side transport adapter. Avoid copying or maintaining another implementation of the framework.
+
+## 8. Hosting, game import and security requirements
+
+### 8.1 Deployment target
+
+The final application should be forkable and importable into Vercel with documented build settings and environment variables. Each owner configures their own deployment, credentials and optional relay. Both players use their own site. No owner should have to fork or manually install Backyard Connect separately.
+
+Do not treat the existing Lite files or downloaded runtime as public deployment inputs. Decide how to initialize the runtime lawfully before designing the final deploy button. Possible solutions include a runtime explicitly licensed for redistribution, or a supported local build/import workflow using users' own authorized game copies. Browser import of a runtime as well as data is an engineering proposal; worker URLs, CSP, cross-origin isolation, caching, memory and browser support need validation. If this cannot be made fork-and-deploy without an additional user build step, document the limitation transparently and seek owner approval. Do not claim a one-click playable deployment until tested.
+
+Vercel should serve only authorized app/runtime files and room APIs. Redis should store bounded room coordination and signaling state, never original game data, runtime binaries or per-frame gameplay inputs. Gameplay should use WebRTC DataChannels; TURN may relay packets as needed. Do not introduce HTTP gameplay relay as an automatic fallback. If no supported path connects, expose the failure and useful diagnostics.
+
+### 8.2 Required browser capabilities
+
+Verify the upstream requirements for WebGPU, WebAssembly threads, SharedArrayBuffer, secure context and cross-origin isolation. The upstream hosting instructions require COOP/COEP. Inspect `web/make_site.sh` and `web/serve.py` for exact values; a typical setup uses `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Verify response headers, MIME types (including `application/wasm`), workers, static asset paths, service worker scope and isolation in actual local and deployed browsers. Do not weaken security settings to make the app work. Cross-origin Federation API calls must also satisfy the SDK's intended CORS and admission policy.
+
+Check runtime decoded file size, Vercel build/deployment limits and browser storage/memory constraints. Do not infer deployability from compressed network transfer size. The original browser storage is scoped to the original site; neither localhost nor a Vercel deployment can directly read it. Import files through a user-authorized local file picker, validate completeness, display progress and allow removal. Do not fetch from the original site's game-asset or runtime URLs as a hidden production dependency.
+
+### 8.3 Secrets, privacy and abuse prevention
+
+- Use the SDK's actual environment variable names and server adapters; do not invent working credentials or assume old demo settings still apply.
+- Keep owner passphrases, signing secrets, Redis tokens and permanent TURN keys server-side; never bundle them or log them.
+- Only emit short-lived, scoped client credentials as intended by the SDK. Do not expose sensitive room invitations, session tokens or private game files in logs.
+- Verify exactly two admitted players, rejected invalid/expired invitations, compatible peers, rate limits, bounded queues and session cleanup.
+- Treat peer messages as untrusted. Validate packet type, size and protocol state without changing the underlying game synchronization semantics.
+- Do not execute unverified native binaries. Do not disable browser protections, antivirus or upstream executable validation.
+- Preserve MIT notices and attribution for upstream code. Identify the project as unofficial and not affiliated with Electronic Arts. Do not imply that ownership of a game copy grants permission to redistribute it or its compiled derivative.
+
+## 9. Initial repository setup — authorized documentation only
+
+The first Codex task is a **Stage 1 investigation**, not game implementation. Before proposing changes, create the following two files in `D:\backyard-cricket07\` if they do not exist. If either already exists, inspect it and make only safe additive changes. Do not overwrite the upstream clone's README or `.gitignore`.
+
+### 9.1 Root `README.md`
+
+Create a concise, truthful initial project README with:
+
+- Project name, Phase 3 purpose, and development status (investigation, not playable yet).
+- The relationship to Backyard Connect and Backyard Football, plus upstream Cricket 07 browser port attribution and links.
+- Federation as the final target, Rooms as a possible temporary test milestone, and preservation of deterministic lockstep.
+- Current local workspace layout and what each directory contains, with a clear distinction between licensed source and untracked local inputs.
+- A bring-your-own-authorized-game/runtime policy and explicit warning that the upstream license does not cover EA game content or proprietary-derived runtime binaries.
+- The planned fork/configure/deploy/import/play workflow labeled as a future target, not working setup instructions.
+- Current development prerequisites and the initial inventory workflow. Mark unverified commands and compatibility constraints accordingly.
+- A link to `cricket_context.md` and the current stage. Do not add a broken Deploy button or claim successful gameplay, deployment, free hosting or a confirmed runtime build before evidence exists.
+
+### 9.2 Root `.gitignore`
+
+Create protective ignore rules **before any Git staging or initialization work**. The three folders in the current workspace are local reference/input folders. Ignore them at the outer root initially, including the nested clone, and keep the upstream clone's own Git settings intact. The final tracked application source layout will be decided after inspection; do not accidentally exclude its licensed source files with broad directory-name patterns.
+
+Suggested starting rules (adapt to the actual inventory):
+
+```gitignore
+# Local game files and proprietary-derived runtime — never commit
+/Cricket07-Lite/
+/Cricket07-Runtime/
+
+# Upstream reference checkout (has independent Git history)
+/cricket07-browser/
+
+# Private local working inputs and generated game artifacts
+/.local/
+/local-assets/
+/local-runtime/
+/private-build/
+**/*.exe
+**/*.EXE
+**/*.gob
+**/*.GOB
+**/*.wasm
+**/*.wasm.*
+**/cricket07.js
+**/recomp.js
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+.vercel/
+
+# Dependencies and generated tooling output
+node_modules/
+dist/
+build/
+build_web/
+coverage/
+.cache/
+__pycache__/
+.venv/
+*.pyc
+*.log
+playwright-report/
+test-results/
+*.tgz
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+```
+
+These are intentionally conservative initial patterns. Review the actual generated runtime names and alternate file locations; do not rely on filenames alone to identify proprietary material. If a legitimately licensed fixture or source needs an exception, explicitly review the contents and narrowly allowlist that specific file. Do not blanket-unignore runtime binaries or source trees containing local game outputs. Ensure `.env.example` contains placeholders only.
+
+A `.gitignore` does not remove files that have already been tracked. If the outer workspace is already a Git repository, inspect `git status`, `git ls-files` and relevant ignore checks; report any tracked secrets or proprietary inputs without displaying their contents. Do not rewrite history or remove user data without approval. If the outer workspace is not a Git repository, do not initialize it until the owner approves. Do not run `git add .`, commit, push, create a remote, publish a release or upload an artifact during the investigation.
+
+Before a future first commit, audit staged file paths and sizes, check for credentials and prohibited content, and verify that deployment build output and CI artifacts also exclude local inputs. Ignoring a file in Git alone is insufficient to prevent it from being deployed.
+
+## 10. Stage-wise roadmap
+
+Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion and a written report before advancing. The immediate exception is the initial README and `.gitignore` creation plus read-only Stage 1 inventory, which the owner has requested now. Use `docs/stages/stage-01-report.md` etc. after a tracked app structure is approved; the first findings can be returned in chat. Do not mark a stage passed from documentation alone.
+
+| Stage | Objective | Exit condition |
+|---|---|---|
+| 1 | Workspace foundation and runtime feasibility | Initial README and `.gitignore` created; inventory, upstream commit, file sizes/hashes, source/runtime compatibility evidence, permissions and blockers recorded; localhost plan ready for approval. |
+| 2 | Independent local Cricket 07 baseline | With appropriate authorization and approved runtime, start the game independently of the original website. Confirm import, rendering, input, audio and a playable solo match on localhost. |
+| 3 | Netplay baseline and adapter design | Inspect and document upstream lockstep packet flow, exported hooks, delivery requirements and desync detection. Verify baseline online behavior with authorized setup, where feasible; distinguish untested portions. Approve the adapter contract. |
+| 4 | Backyard Connect SDK and Rooms integration | Install the pinned release; replace the necessary room/transport glue in a minimal test using Rooms; demonstrate actual two-player cricket, not merely text exchange. Preserve lockstep and desync checks. |
+| 5 | Federation integration | Two independent local origins with separate room stores and authorized compatible game inputs use a Smart Room Code. Each player stays on their own site; both play the same match. No reliance on the original public netplay server. |
+| 6 | Hardening, compatibility and performance | Test input ordering, lag, disconnect behavior, version mismatch, desync, direct/relay connectivity, resource usage, security and supported browser combinations. Record actual results, limitations and pending live checks. |
+| 7 | Deployment and release | Establish lawful runtime distribution/import strategy; verify independent fresh-fork deployments, server configuration, browser headers, asset import, cross-network match and documentation. Release only permitted files after owner approval. |
+
+### 10.1 Stage 1 — current instructions in detail
+
+1. Read this context fully. Confirm the workspace location and inspect all three directories. Create the root README and protective `.gitignore` as described above.
+2. Record the upstream source commit and license, exact file names, total sizes and SHA-256 hashes for the two runtime files and relevant local executable. Report hashes and metadata, not proprietary file contents. Use safe local file inspection only.
+3. Inspect the actual upstream build/serve/loader/netplay files and compare with the existing runtime's initialization and export expectations. Identify discrepancies, including file names, paths, worker initialization and runtime build compatibility. Do not execute the runtime or game executable yet.
+4. Determine whether the expected WebGPU, threading, OPFS, MIME and response-header requirements can be met on localhost using the existing scripts. Identify available tooling, but do not install large build dependencies or start compilation.
+5. Identify unresolved authorization questions and what evidence or permission is required to use the runtime. Treat absence of permission as a blocker to unauthorized testing or distribution; do not treat technical success as legal clearance.
+6. Propose the smallest reversible implementation plan for Stage 2. Name actual files to be changed, files to remain local, commands to run, expected results, rollback and prerequisites. Include what to do if the existing runtime does not match the source.
+7. Return a report and stop. Do not integrate Backyard Connect or begin Stage 2 without owner approval.
+
+The only file changes authorized at this point are the root README and `.gitignore` (and necessary safe additive corrections to those two files). Do not rearrange the workspace, patch loaders, copy runtime files into tracked locations, install the SDK, deploy, recompile or launch the game in Stage 1.
+
+### 10.2 Release acceptance criteria
+
+- A clean fork installs the pinned public SDK automatically with no local absolute-path dependency.
+- Each player's independent site has its own configuration and can import authorized compatible game files/runtime by the documented method.
+- The game can run solo without original public site or central Backyard services.
+- Both peers agree on game build and compatibility before starting; incompatible builds are rejected clearly.
+- Federation connects two independent deployments and supports real match gameplay with lockstep intact.
+- A direct connection is demonstrated where networks permit; optional TURN is tested on restrictive networks. No claim that every network works without TURN.
+- Both players' frame/input synchronization and memory hash checks work; gameplay remains responsive under measured conditions. Report RTT, frame progress, bandwidth, stalls and desync count rather than inventing performance figures.
+- Disconnects and failed reconnects are handled safely. If match state cannot be restored deterministically, end or restart the match clearly rather than silently resuming a divergent simulation.
+- No prohibited binaries, game files, archives, secrets or copyrighted derived artifacts are present in public source, static output, build cache or releases.
+- README documents the real setup, costs/limits, browser support, import workflow, prerequisites and remaining limitations. A first-time setup is verified from a clean checkout; manual prerequisites must be explicit.
+
+## 11. Working agreement for Codex
+
+- Keep the scope small and practical. Inspect before editing; use the existing upstream project rather than guessing or rewriting working components.
+- Use the owner's Windows/VS Code environment and document exact commands with correct shell and working directory. Prefer reproducible scripts and minimal dependencies.
+- Preserve upstream history, license and attribution. Record any copied or adapted licensed source and its provenance. Avoid nested-Git accidents.
+- Maintain separation of local input files, public source, generated outputs and private credentials. Never disclose secrets or game contents in reports.
+- Tests and real observations are required; state clearly what was inspected, verified, assumed, skipped or blocked.
+- The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
+- At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
+
+**Immediate instruction:** Read this context, create the root README and `.gitignore`, perform the read-only Stage 1 investigation, then present the findings and Stage 2 proposal. Do not begin implementation or integrate Backyard Connect yet.
