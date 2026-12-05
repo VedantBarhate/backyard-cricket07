@@ -16,7 +16,7 @@ From the repository root with Python 3.12 and locally authorized inputs, start t
 python -B .local/stage-02/serve.py --runtime-js Cricket07-Runtime/cricket07.js --runtime-wasm Cricket07-Runtime/cricket07.06b94ea160aa.wasm
 ```
 
-Open `http://localhost:8007/` in Chrome. If the authorized executable is named differently from `Cricket07.exe`, append `?exe=` followed by its exact filename. Choose the game folder, select **Play Solo**, then choose **Play Now** in-game and start an exhibition. Confirm the scoreboard advances, **Esc** pauses, and **S** resumes from the pause menu. Stop the server with **Ctrl+C**. A fresh checkout requires a separately prepared local harness and authorized inputs.
+Open `http://localhost:8007/` in Chrome. Choose the tested matching game folder, select **Play Solo**, then choose **Play Now** in-game and start an exhibition. Confirm the scoreboard advances, **Esc** pauses, and **S** resumes from the pause menu. Stop the server with **Ctrl+C**. The upstream launcher offers a `?exe=` override. Alternate executable names were outside this test, and Stage 3 found that the supplied runtime uses different environment keys from the source build. A fresh checkout requires a separately prepared local harness and authorized inputs.
 
 ## Evidence and limits
 
