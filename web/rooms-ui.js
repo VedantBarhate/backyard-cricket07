@@ -1,15 +1,18 @@
 import { createRoomsClient, RoomsError } from 'backyard-connect/rooms';
+import { createFederationClient, FederationError } from 'backyard-connect/federation';
 import { buildFingerprint } from './compatibility.js';
 import { LockstepSession } from './lockstep.js';
 
 const byId = id => document.getElementById(id);
 const noticeKey = 'backyard-cricket-room-notice';
 const errorMessages = {
-  'invalid-invite': 'That invitation is invalid or expired.',
+  'invalid-invite': 'That invitation or Smart Room Code is invalid or expired.',
   occupied: 'This room already has a guest.',
   unauthorized: 'The passphrase is incorrect or your session expired.',
   'rate-limited': 'Too many attempts. Try again in a moment.',
-  'configuration-unavailable': 'Rooms is unavailable on this local server.',
+  'configuration-unavailable': 'This multiplayer mode is unavailable on the local server.',
+  'untrusted-origin': 'This Smart Room Code points to an unconfigured peer site.',
+  incompatible: 'The peer site runs an incompatible app version.',
 };
 
 function invitationCode(input) {
@@ -20,8 +23,30 @@ function invitationCode(input) {
   return new URLSearchParams(url.hash.slice(1)).get('invite') ?? '';
 }
 
-export function mountRooms({ startGame, gameDir, show }) {
-  const sdk = createRoomsClient({ peer: { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 } });
+export async function mountRooms({ startGame, gameDir, show }) {
+  const peer = { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 };
+  const rooms = createRoomsClient({ peer });
+  const response = await fetch('/federation-config');
+  if (!response.ok) throw new Error('Could not load multiplayer settings.');
+  const { enabled, trustedOrigins } = await response.json();
+  const federation = enabled && createFederationClient({ peer, trustedOrigins, allowLoopbackHttp: location.protocol === 'http:' });
+  const mode = byId('multiplayer-mode');
+  const guestPassphrase = byId('federation-guest-passphrase');
+  const federated = () => mode.value === 'federation';
+  byId('multiplayer-mode-field').hidden = !federation;
+  function showMode() {
+    guestPassphrase.disabled = !federated();
+    guestPassphrase.required = federated();
+    byId('federation-guest-auth').hidden = !federated();
+    byId('rooms-code-label').textContent = federated() ? 'Smart Room Code' : 'Room invite';
+  }
+  mode.onchange = () => {
+    byId('rooms-code').value = '';
+    guestPassphrase.value = '';
+    byId('rooms-message').textContent = '';
+    showMode();
+  };
+  showMode();
   let room;
   let lockstep;
   let busy = false;
@@ -33,6 +58,8 @@ export function mountRooms({ startGame, gameDir, show }) {
   function consumeInvite() {
     const invite = new URLSearchParams(location.hash.slice(1)).get('invite');
     if (invite) {
+      mode.value = 'rooms';
+      showMode();
       byId('rooms-code').value = invite;
       history.replaceState(history.state, '', `${location.pathname}${location.search}`);
     }
@@ -53,15 +80,18 @@ export function mountRooms({ startGame, gameDir, show }) {
   async function withAction(action) {
     if (busy) return;
     busy = true;
+    mode.disabled = true;
     for (const id of ['rooms-create', 'rooms-join', 'rooms-ready', 'rooms-start']) byId(id).disabled = true;
     byId('rooms-message').textContent = '';
     byId('rooms-lobby-error').textContent = '';
     try { await action(); }
     catch (error) {
-      const message = error instanceof RoomsError ? errorMessages[error.code] ?? 'Rooms could not complete the request.' : error.message;
+      const message = error instanceof RoomsError || error instanceof FederationError
+        ? errorMessages[error.code] ?? 'Multiplayer could not complete the request.' : error.message;
       byId(room ? 'rooms-lobby-error' : 'rooms-message').textContent = message;
     } finally {
       busy = false;
+      mode.disabled = false;
       byId('rooms-create').disabled = false;
       byId('rooms-join').disabled = false;
       render();
@@ -96,16 +126,20 @@ export function mountRooms({ startGame, gameDir, show }) {
     byId('rooms-message').textContent = message;
   }
 
-  function enter(session, fingerprint, invitation) {
+  function enter(session, fingerprint, invitation, useFederation = false) {
     room = session;
     ping = undefined;
     path = undefined;
     const inviteField = byId('rooms-invite');
     inviteField.closest('label').hidden = !invitation;
+    byId('rooms-invite-label').textContent = useFederation ? 'Smart Room Code' : 'Guest invite link';
     if (invitation) {
-      const link = new URL(location.href);
-      link.hash = new URLSearchParams({ invite: invitation.code });
-      inviteField.value = link.href;
+      if (useFederation) inviteField.value = invitation.code;
+      else {
+        const link = new URL(location.href);
+        link.hash = new URLSearchParams({ invite: invitation.code });
+        inviteField.value = link.href;
+      }
     } else inviteField.value = '';
 
     lockstep = new LockstepSession(session, fingerprint, {
@@ -139,24 +173,31 @@ export function mountRooms({ startGame, gameDir, show }) {
     event.preventDefault();
     void withAction(async () => {
       const input = byId('rooms-passphrase');
+      const useFederation = federated();
+      const sdk = useFederation ? federation : rooms;
       const secret = input.value;
       input.value = '';
       const files = await fingerprint();
       await sdk.login(secret);
       const { session, invitation } = await sdk.createRoom();
-      enter(session, files, invitation);
+      enter(session, files, invitation, useFederation);
     });
   };
   byId('rooms-join-form').onsubmit = event => {
     event.preventDefault();
     void withAction(async () => {
       const input = byId('rooms-code');
-      const code = invitationCode(input.value);
-      if (!code) throw new Error('Enter a Rooms invite for this site.');
-      input.value = '';
+      const useFederation = federated();
+      const sdk = useFederation ? federation : rooms;
+      const code = useFederation ? input.value.trim() : invitationCode(input.value);
+      if (!code) throw new Error(useFederation ? 'Enter a Smart Room Code.' : 'Enter a Rooms invite for this site.');
+      const secret = guestPassphrase.value;
+      guestPassphrase.value = '';
       const files = await fingerprint();
+      if (useFederation) await sdk.login(secret);
       const { session } = await sdk.joinRoom(code);
-      enter(session, files);
+      input.value = '';
+      enter(session, files, undefined, useFederation);
     });
   };
   byId('rooms-ready').onclick = () => void withAction(() => room.setReady(true));

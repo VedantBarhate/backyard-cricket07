@@ -20,7 +20,7 @@ The same app will offer a host-site invite through Rooms and a Smart Room Code t
 |---|---|---|
 | `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
 | `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
-| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port targeting Rooms and Federation | Stage 4 Rooms verified on localhost |
+| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Rooms and Federation | Stage 5 Federation verified across two localhost origins |
 
 References:
 
@@ -300,7 +300,7 @@ Before a future first commit, audit staged file paths and sizes, check for crede
 
 ## 10. Stage-wise roadmap
 
-Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stages 1–4 are documented. The dual-mode release decision and deferred storage work do not reopen completed stages.
+Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stages 1–5 are documented. The dual-mode release decision and deferred storage work do not reopen completed stages.
 
 | Stage | Objective | Exit condition |
 |---|---|---|
@@ -348,4 +348,4 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
 - At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
 
-**Stage 4 Rooms is verified locally.** Begin Stage 5 Federation integration only after owner approval. Tigris remains deferred to Stage 7.
+**Stage 5 Federation is verified across two local origins.** Begin Stage 6 hardening only after owner approval. Tigris remains deferred to Stage 7.

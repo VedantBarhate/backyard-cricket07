@@ -593,6 +593,7 @@ function noAdapter() {
 }
 
 let roomsUI;
+let mountingRooms;
 
 async function boot() {
   if (!crossOriginIsolated) { status('This page needs cross-origin isolation (COOP and COEP headers).'); return; }
@@ -612,7 +613,11 @@ async function boot() {
   if (!navigator.storage?.getDirectory) { status('This browser has no Origin Private File System.'); return; }
   const goOnline = async () => {
     const { mountRooms } = await import('/rooms-ui.js');
-    roomsUI ??= mountRooms({ startGame: run, gameDir, show });
+    mountingRooms ??= mountRooms({ startGame: run, gameDir, show }).catch(error => {
+      mountingRooms = undefined;
+      throw error;
+    });
+    roomsUI = await mountingRooms;
     roomsUI.consumeInvite();
     show('online');
     if (!TOUCH) ($('rooms-code').value ? $('rooms-code') : $('rooms-passphrase')).focus();

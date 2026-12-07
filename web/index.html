@@ -443,6 +443,12 @@
         <button class="back" data-go="home">← Back</button>
         <h2 class="title">Play Multiplayer</h2>
         <div class="stack" style="margin-top:16px">
+          <label class="field" id="multiplayer-mode-field" hidden>Multiplayer mode
+            <select id="multiplayer-mode">
+              <option value="rooms">Rooms · Same site</option>
+              <option value="federation">Federation · Separate sites</option>
+            </select>
+          </label>
           <form id="rooms-host-form" class="card">
             <h2 class="title">Host a game</h2>
             <label class="field">Owner passphrase
@@ -452,8 +458,11 @@
           </form>
           <form id="rooms-join-form" class="card">
             <h2 class="title">Join a game</h2>
-            <label class="field">Room invite
+            <label class="field"><span id="rooms-code-label">Room invite</span>
               <input id="rooms-code" type="text" autocomplete="off" required>
+            </label>
+            <label class="field" id="federation-guest-auth" hidden>Passphrase for this site
+              <input id="federation-guest-passphrase" type="password" autocomplete="current-password" disabled>
             </label>
             <button id="rooms-join" class="btn">Join</button>
           </form>
@@ -463,7 +472,7 @@
       <section id="view-lobby" class="view hidden">
         <h2 class="title">Room lobby</h2>
         <div class="stack" style="margin-top:16px">
-          <label class="field" hidden>Guest invite link
+          <label class="field" hidden><span id="rooms-invite-label">Guest invite link</span>
             <input id="rooms-invite" type="text" readonly onfocus="this.select()">
           </label>
           <p id="rooms-lobby-status" role="status"></p>

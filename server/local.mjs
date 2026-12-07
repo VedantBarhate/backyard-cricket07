@@ -8,8 +8,10 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { createMemoryStore } from 'backyard-connect/adapters/memory';
 import { createBackend, createGuestTokenKey, createPassphraseVerifier } from 'backyard-connect/core/server';
+import { createFederationHandlers } from 'backyard-connect/federation/server';
 import { createRoomsHandler } from 'backyard-connect/rooms/server';
 import { build } from 'esbuild';
+import manifest from '../package.json' with { type: 'json' };
 
 const web = name => fileURLToPath(new URL(`../web/${name}`, import.meta.url));
 const runtime = resolve(process.env.BACKYARD_RUNTIME_DIR || 'Cricket07-Runtime');
@@ -17,6 +19,15 @@ const passphrase = process.env.BACKYARD_OWNER_PASSPHRASE;
 const port = Number(process.env.BACKYARD_LOCAL_PORT ?? 8007);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid BACKYARD_LOCAL_PORT.');
 if (passphrase && passphrase.length < 12) throw new Error('Set BACKYARD_OWNER_PASSPHRASE to at least 12 characters.');
+const remoteOrigins = [...new Set((process.env.BACKYARD_FEDERATION_PEER_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean))];
+for (const value of remoteOrigins) {
+  const url = URL.parse(value);
+  if (!url || url.origin !== value || url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) || !url.port) {
+    throw new Error('Federation peers must be exact HTTP loopback origins with explicit ports.');
+  }
+}
+const federationEnabled = Boolean(passphrase && remoteOrigins.length);
+const federationConfig = Buffer.from(JSON.stringify({ enabled: federationEnabled, trustedOrigins: federationEnabled ? remoteOrigins : [] }));
 
 const wasmFiles = (await readdir(runtime, { withFileTypes: true }))
   .filter(entry => entry.isFile() && /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i.test(entry.name));
@@ -45,20 +56,25 @@ const assets = new Map([
   ['/build/cricket07.wasm', [wasm, 'application/wasm']],
 ]);
 
-const store = passphrase ? createMemoryStore() : undefined;
-const backend = store && createBackend({ store, ownerPassphraseVerifier: await createPassphraseVerifier(passphrase), guestTokenKey: createGuestTokenKey() });
+const roomsStore = passphrase ? createMemoryStore() : undefined;
+const federationStore = federationEnabled ? createMemoryStore() : undefined;
+const ownerPassphraseVerifier = passphrase ? await createPassphraseVerifier(passphrase) : undefined;
+const backendFor = store => store && createBackend({ store, ownerPassphraseVerifier, guestTokenKey: createGuestTokenKey() });
+const roomsBackend = backendFor(roomsStore);
+const federationBackend = backendFor(federationStore);
 const origins = new Map();
 const rateSubjects = new WeakMap();
+const rateLimitSubject = request => rateSubjects.get(request) ?? 'loopback';
 
-async function handleRooms(incoming, outgoing, origin) {
+async function handleApi(incoming, outgoing, origin, pathname, handle) {
   const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD';
-  const request = new Request(`${origin}/api/rooms`, {
+  const request = new Request(`${origin}${pathname}`, {
     method: incoming.method,
     headers: incoming.headers,
     ...(hasBody && { body: Readable.toWeb(incoming), duplex: 'half' }),
   });
   rateSubjects.set(request, incoming.socket.remoteAddress ?? 'loopback');
-  const response = await origins.get(origin)(request);
+  const response = await handle(request);
   for (const [header, value] of response.headers) {
     if (header !== 'set-cookie') outgoing.setHeader(header, value);
   }
@@ -72,7 +88,8 @@ const server = createServer(async (incoming, outgoing) => {
   outgoing.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   outgoing.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   outgoing.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  outgoing.setHeader('Content-Security-Policy', "connect-src 'self'; worker-src 'self'");
+  const peers = federationEnabled ? ` ${remoteOrigins.join(' ')}` : '';
+  outgoing.setHeader('Content-Security-Policy', `connect-src 'self'${peers}; worker-src 'self'`);
   outgoing.setHeader('Cache-Control', 'no-store');
   const origin = `http://${incoming.headers.host}`;
   if (!origins.has(origin)) {
@@ -85,8 +102,10 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.writeHead(400).end();
       return;
     }
-    if (target.pathname === '/api/rooms') {
-      if (backend) await handleRooms(incoming, outgoing, origin);
+    const routes = origins.get(origin);
+    if (routes.has(target.pathname)) {
+      const handle = routes.get(target.pathname);
+      if (handle) await handleApi(incoming, outgoing, origin, target.pathname, handle);
       else outgoing.writeHead(503, { 'Content-Type': 'application/json' }).end('{"error":"configuration-unavailable"}');
       return;
     }
@@ -95,9 +114,12 @@ const server = createServer(async (incoming, outgoing) => {
       return;
     }
     const body = target.pathname === '/rooms-ui.js' ? outputFiles[0].contents
+      : target.pathname === '/federation-config' ? federationConfig
       : target.pathname === '/runtime-id' ? Buffer.from(runtimeId) : undefined;
     if (body) {
-      outgoing.writeHead(200, { 'Content-Type': target.pathname === '/rooms-ui.js' ? javascript : 'text/plain', 'Content-Length': body.byteLength });
+      const contentType = target.pathname === '/rooms-ui.js' ? javascript
+        : target.pathname === '/federation-config' ? 'application/json' : 'text/plain';
+      outgoing.writeHead(200, { 'Content-Type': contentType, 'Content-Length': body.byteLength });
       outgoing.end(incoming.method === 'HEAD' ? undefined : body);
       return;
     }
@@ -115,12 +137,19 @@ const server = createServer(async (incoming, outgoing) => {
     else outgoing.writeHead(500).end();
   }
 });
-server.on('close', () => store?.dispose());
+server.on('close', () => { roomsStore?.dispose(); federationStore?.dispose(); });
 server.listen(port, '127.0.0.1', () => {
   const listenPort = server.address().port;
   for (const host of ['127.0.0.1', 'localhost']) {
     const origin = `http://${host}:${listenPort}`;
-    origins.set(origin, backend && createRoomsHandler({ backend, store, origin, rateLimitSubject: request => rateSubjects.get(request) ?? 'loopback' }));
+    const rooms = roomsBackend && createRoomsHandler({ backend: roomsBackend, store: roomsStore, origin, rateLimitSubject });
+    const federation = federationBackend && createFederationHandlers({
+      backend: federationBackend, store: federationStore, origin, rateLimitSubject,
+      appId: 'backyard-cricket07', appVersion: manifest.version, allowedRemoteOrigins: remoteOrigins, allowLoopbackHttp: true,
+    });
+    origins.set(origin, new Map([
+      ['/api/rooms', rooms], ['/api/federation', federation?.local], ['/api/federation/peer', federation?.remote],
+    ]));
   }
   console.log(`http://127.0.0.1:${listenPort}/`);
 });
