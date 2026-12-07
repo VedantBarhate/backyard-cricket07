@@ -21,6 +21,7 @@ The same app will offer a host-site invite through Rooms and a Smart Room Code t
 | `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
 | `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
 | `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Rooms and Federation | Stage 5 Federation verified across two localhost origins |
+| `backyard-download-api` | Owner-operated Vercel service that signs approved archive downloads from private Tigris storage | Planned for Stage 7 |
 
 References:
 
@@ -205,18 +206,49 @@ Check runtime decoded file size, Vercel build and deployment limits, and browser
 
 ### 8.4 Deferred automatic game downloads with Tigris
 
-Use **Tigris Object Storage** for optional automatic game asset downloads in Stage 7, after independent browser play and both multiplayer modes are stable. The owner reports creating a Tigris account and private bucket, uploading a compressed game archive, generating a pre-signed GET URL, and successfully downloading the archive without adding a payment source. The owner reports that enabling public access on this bucket requires a payment source. Keep the bucket private and verify the account's current requirements before release. The manual download test established that the link works. The app installer and distribution permission remain separate release checks.
+Use **Tigris Object Storage** for optional automatic game downloads in Stage 7 once the game and both multiplayer modes are stable. The owner created a Tigris account and private bucket, uploaded the compressed Cricket 07 archive, and tested a manual download with a pre-signed GET URL without adding a payment source. The owner reports that public bucket access requires a payment source on their current account, so the bucket will stay private. Automatic installation and permission to distribute remain separate release checks.
 
-Tigris supports large archives, S3-compatible APIs, and programmatically issued pre-signed URLs. The published plan includes a Standard storage and request allowance and zero egress fees. Direct downloads avoid routing the archive through Vercel Functions or Redis and give eligible visitors an alternative to obtaining and importing files manually. Recheck quotas, request charges, and account restrictions in Stage 7. [Tigris pricing](https://www.tigrisdata.com/pricing/) · [Tigris presigned URL capabilities](https://www.tigrisdata.com/features/)
+Tigris supports large archives and programmatically issued pre-signed URLs through its S3-compatible API. Its published pricing includes free Standard storage and request allowances and zero egress fees. Direct downloads give eligible visitors an alternative to sourcing and importing files manually and keep archive transfers off Vercel Functions, Redis, and Backyard Connect. Recheck quotas, request charges, and account restrictions in Stage 7. [Tigris pricing](https://www.tigrisdata.com/pricing/) · [Tigris pre-signed URL support](https://www.tigrisdata.com/features/)
 
-1. When the app opens, check OPFS for a compatible completed installation and reuse it when present.
-2. If assets are missing, offer **Download & Install** on deployments with authorized downloads enabled. A stable server-side endpoint checks the requester's authorization and rate limits issuance. It signs only the configured archive and returns a fresh, short-lived GET URL through the S3-compatible API.
-3. The browser downloads directly from Tigris, displays progress, verifies the archive against trusted integrity metadata, and extracts and validates the files in OPFS. Mark the installation complete only after validation. Support errors and retries, including requesting a fresh URL after expiry and handling incomplete installs.
-4. Keep manual folder and ZIP import available. Both paths install to the same origin-local storage and use the same compatibility checks.
+#### Signing service and deployment
 
-Keep storage credentials in server-side environment variables with read-only access scoped to the required archive. Avoid embedding signed URLs in source or logging them. Verify bucket CORS and browser COOP/COEP compatibility in an actual deployed browser. Keep storage configuration independent of Backyard Connect. If deployments use one shared bucket, use a secured central signing API and retain credentials with the service operator. Play with manually imported files must remain available independently of the signer. Establish distribution permissions before enabling downloads. Keep game archives, proprietary runtime binaries, and credentials out of Git, build output, and release artifacts.
+Create `backyard-download-api` as a separate repository in Stage 7. The project owner maintains the service on their personal Vercel account and controls the Tigris bucket. The service authenticates approved Cricket deployments and issues temporary pre-signed GET URLs for approved archives. The proposed permanent endpoint is `https://backyard-download-api.vercel.app/api/download`. Confirm the actual URL after deployment.
 
-Stages 4–6 continue with the existing authorized local game files and runtime. Tigris implementation and testing belong in Stage 7.
+The proposed layout has `api/download.ts`, modules under `src/` for auth, storage, rate limits, and configuration, plus `tests/`, `.env.example`, `.gitignore`, `package.json`, `vercel.json`, and `README.md`. Simplify the layout as appropriate. Use Tigris's `@tigrisdata/storage` SDK or an S3-compatible client. Verify the chosen client's signing interface and credential names before implementation.
+
+| Deployment | Proposed environment variables |
+| --- | --- |
+| Cricket 07 | `DOWNLOAD_SIGNER_URL` is the configurable service URL and may be public. `DOWNLOAD_SIGNER_TOKEN` is the deployment's private server-side token. |
+| Central signer only | `TIGRIS_STORAGE_ACCESS_KEY_ID`, `TIGRIS_STORAGE_SECRET_ACCESS_KEY`, and `TIGRIS_STORAGE_BUCKET`. Also configure the allowed archive IDs, versions and checksums, the token registry, persistent rate-limit storage, and issuance limits and expiry. |
+
+The Cricket repository will contain the **Download & Install** UI, shared browser installer, server-side signer client, and configuration guide. The intended setup for an approved owner is **Fork → Import into Vercel → Configure Backyard Connect and the private download token → Deploy → Download & Install → Play**. Each approved deployment gets its own revocable token. Deployment owners and authorized visitors need no Tigris account or credentials. Visitors use the Cricket site's authorization flow and never receive a deployment token.
+
+#### Download and installation flow
+
+1. Check the current site's OPFS for a completed, compatible installation and reuse it when present.
+2. When files are missing, offer **Download & Install** on configured deployments. The browser requests a download from its own Cricket backend. That backend authorizes the player and calls the signer with its private deployment token.
+3. The signer verifies the token, checks archive authorization and rate limits, and issues a fresh pre-signed GET URL, initially valid for one hour. Return it to the browser through the Cricket backend. Generate URLs on demand and never hardcode or schedule their regeneration.
+4. Download directly from Tigris with percentage progress, cancellation, and retry. Use streaming or a memory-efficient path for large files. Request a fresh URL after expiry and report download and installation errors in the UI.
+5. Verify the archive's SHA-256 against trusted, versioned metadata. Check OPFS quota and extract safely, rejecting path traversal and enforcing limits on extracted size. Validate game asset and runtime compatibility before marking installation complete. Recover cleanly from interruptions and reuse successful installations on subsequent visits.
+
+Rooms and Federation share this installer, compatibility checks, and origin-local OPFS storage. Keep manual folder and ZIP import available when no signer token is configured or the service is unavailable. The signer is a central dependency for new automatic installations. Existing installations and manual imports remain usable independently, and gameplay continues between browsers using Backyard Connect and WebRTC. Keep the signer replaceable and configurable.
+
+#### Security requirements
+
+- The Cricket backend must verify player authorization before requesting a URL, including the deployment owner and guests with valid game access in Rooms or Federation. Allow authorized guests to install before the game-file compatibility check. Reject requests without valid owner or guest authorization so the backend cannot become an open proxy for its private token.
+- The central signer must require `Authorization: Bearer` over HTTPS. Issue unique, securely generated tokens per approved deployment. Store token hashes in the signer registry, and support individual expiration, rotation, and revocation. Keep tokens out of frontend bundles and Git.
+- Enforce per-deployment issuance limits and a global signing request limit using persistent counters shared by serverless instances. Validate requests and record safe diagnostic details, such as outcome and deployment ID, without logging credentials, tokens, or signed URLs and their query strings. Return URL responses with `Cache-Control: no-store`.
+- Use least-privilege, read-only Tigris credentials scoped to approved objects. Resolve approved archive IDs to a fixed server-side allowlist. Reject caller-supplied bucket names or raw object paths. Keep storage credentials in the central signer's server-side environment.
+- Configure and test CORS for direct Tigris downloads under COOP/COEP. Treat CORS as a browser policy and enforce authentication and authorization server-side on every signing request. Signed URLs are temporary bearer credentials that can be shared or reused until expiry. Limiting URL issuance or revoking a deployment token does not prevent use of a previously issued URL before it expires.
+- Distribute only files the project is authorized to distribute and use authorized test archives. Keep proprietary game files, proprietary-derived runtime binaries, and credentials out of public repositories, application build output, and public release artifacts.
+
+#### Stage 7 verification
+
+- Verify valid, missing, invalid, expired, revoked, and rotated deployment tokens. Exercise owner and authorized guest installation through the Cricket backend and confirm unauthorized requests cannot obtain URLs. Reject unapproved archive IDs and arbitrary storage paths. Test both rate limits across serverless instances.
+- Confirm on-demand signing, initial one-hour expiry, and direct Tigris downloads from a deployed browser with CORS and COOP/COEP enabled. Exercise cancellation, retries, expired URLs, bad checksums, incompatible assets, unsafe archives, quota failures, and recovery after interrupted installs. Verify subsequent launches reuse OPFS and manual import works with the signer disabled.
+- Verify a fresh-fork Vercel setup, playable Rooms and Federation sessions after installation, and continued play with an existing installation during a signer outage. Check repositories, frontend bundles, caches, and logs for leaked secrets or signed URLs. Record actual Tigris and Vercel resource use before enabling distribution.
+
+Create, deploy, and test the signer and installer only in Stage 7. Continue the current plan with the authorized local game files and runtime. This feature requires no changes to Backyard Connect or repetition of completed stages.
 
 ## 9. Initial repository setup — authorized documentation only
 
@@ -311,7 +343,7 @@ Advance one stage at a time. Each stage requires a short plan, owner approval be
 | 5 | Federation integration in the same app | Add the Smart Room Code flow. Verify two independent origins use their own room stores and game installations to play one match through Federation. Verify Rooms still works on one shared origin. Both paths operate independently of the original public netplay server. |
 | 6 | Hardening, compatibility and performance | Exercise both modes for input ordering, lag, disconnects, version mismatch, desync, direct and relay connectivity, resource usage, security, and browser compatibility. Record results and remaining live checks. |
 | 6A | UI improvements and project tweaks | Agree on the UI and tweak scope with the owner. Verify the revised launcher and match flows for both multiplayer modes and solo play before starting Stage 7. |
-| 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Implement and test [optional Tigris downloads](#84-deferred-automatic-game-downloads-with-tigris) once the core app is stable. Enable archive distribution only with permission and release permitted files after owner approval. |
+| 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Build and deploy the separate `backyard-download-api` service and verify both authorization checks, rate limits, and the shared [optional Tigris installer](#84-deferred-automatic-game-downloads-with-tigris). Enable archive distribution only with permission and release permitted files after owner approval. |
 
 ### 10.1 Stage 1 — original investigation instructions
 
@@ -332,7 +364,7 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The game can run solo without original public site or central Backyard services.
 - Both peers agree on game build and compatibility before starting; incompatible builds are rejected clearly.
 - The same app supports real matches through both Rooms and Federation with lockstep intact. Rooms supports host-site invites. Federation connects independent deployments with a Smart Room Code.
-- Where authorized downloads are enabled, the permanent signing endpoint issues fresh short-lived URLs. The browser downloads directly, verifies integrity, installs in OPFS, and reuses the installation on later visits. Verify expiry and failure recovery end to end.
+- Where authorized downloads are enabled, the Cricket backend authorizes the owner or guest and the central signer authorizes the deployment before issuing a temporary URL. Existing installations and manual imports work with the signer disabled. Verify direct download, installation, reuse, and the security and recovery cases in [§8.4](#stage-7-verification).
 - A direct connection is demonstrated where networks permit; optional TURN is tested on restrictive networks. No claim that every network works without TURN.
 - Both players' frame/input synchronization and memory hash checks work; gameplay remains responsive under measured conditions. Report RTT, frame progress, bandwidth, stalls and desync count rather than inventing performance figures.
 - Disconnects and failed reconnects are handled safely. If match state cannot be restored deterministically, end or restart the match clearly rather than silently resuming a divergent simulation.
@@ -349,4 +381,4 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
 - At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
 
-**The next stage after Stage 6 is UI improvements and project tweaks.** Begin Stage 6A only after owner approval. Deployment and Tigris remain in Stage 7.
+**The next stage after Stage 6 is UI improvements and project tweaks.** Begin Stage 6A only after owner approval. Deployment, the separate signing API, and optional Tigris downloads belong to Stage 7.

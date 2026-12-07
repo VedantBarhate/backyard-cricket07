@@ -22,4 +22,6 @@ For local development, use Node.js 24, pnpm 10.28.2, and Chrome. Install with `p
 
 For Federation, run two local instances with separate ports and passphrases, and configure each in `BACKYARD_FEDERATION_PEER_ORIGINS` on the other. [Two-origin setup](docs/stages/stage-05-report.md#local-launch)
 
-Stage 6 hardens both multiplayer flows. Stage 6A covers UI improvements and owner-selected tweaks before deployment. Stage 7 will add manual ZIP import and optional **Download & Install** from a private Tigris bucket where distribution is authorized. Manual folder import remains available. [Roadmap](cricket_context.md#10-stage-wise-roadmap) · [Deferred Tigris design](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris)
+Stage 6A covers UI improvements and owner-selected tweaks before deployment. Stage 7 will add manual ZIP import and optional **Download & Install** where distribution is authorized. [Roadmap](cricket_context.md#10-stage-wise-roadmap)
+
+Each Cricket deployment will authorize the player and use a private, revocable deployment token to request a temporary URL from the separate `backyard-download-api` service. The browser will download directly from the private Tigris bucket and install the files in OPFS. Rooms and Federation will share the installer, and manual folder and ZIP import will work independently of the signing service. [Deferred Tigris design and signing API security](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris)
