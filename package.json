@@ -1,0 +1,21 @@
+{
+  "name": "backyard-cricket07",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local server/local.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "backyard-connect": "https://github.com/VedantBarhate/backyard-connect/releases/download/v0.1.0-alpha.0/backyard-connect-0.1.0-alpha.0.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  }
+}
