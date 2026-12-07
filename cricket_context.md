@@ -10,9 +10,9 @@ The aim is **not to recreate EA Sports Cricket 07**, port it from scratch, or wr
 
 The intended final experience is:
 
-**Fork → Configure → Deploy → Import compatible game files → Create/join using Smart Room Code → Play.**
+**Fork → Configure → Deploy → Install compatible game files → Create or join a Rooms or Federation match → Play.**
 
-Each player should eventually be able to deploy their own copy, keep their own game files in their browser, and play with a friend on a separate compatible deployment. This deployment experience is a target, not a verified feature. The distribution and initialization of the proprietary-derived runtime must be resolved lawfully before a public release can be considered complete.
+The same app will offer a host-site invite through Rooms and a Smart Room Code through Federation. Game installation will support manual import and, where authorized distribution is available, an optional automatic download. The distribution and initialization of the proprietary-derived runtime remain a separate release requirement.
 
 ## 2. Backyard ecosystem and references
 
@@ -20,7 +20,7 @@ Each player should eventually be able to deploy their own copy, keep their own g
 |---|---|---|
 | `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
 | `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
-| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Federation | Starting |
+| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port targeting Rooms and Federation | Stage 3 baseline documented |
 
 References:
 
@@ -108,18 +108,18 @@ If Approach A is incompatible, cannot be authorized, or cannot support required 
 
 The upstream build is documented for Apple Silicon macOS with Ghidra, Python and Emscripten. Windows 11 is the owner's environment; WSL2 is a possible adaptation path, not a verified solution. The supported executable profile must be checked; do not bypass validation or DRM.
 
-## 5. Target architecture: Federation
+## 5. Target architecture — Rooms and Federation
 
-Use **Backyard Connect Federation** as the final multiplayer mode. Rooms may be used as a temporary integration milestone to isolate transport issues. Supporting both modes in the public game is not a V1 requirement.
+Release one Backyard Cricket 07 app with **both Backyard Connect Rooms and Federation**. Each online match uses one mode selected at creation. The invite or Smart Room Code determines the matching join flow.
 
-Why Federation:
+| Mode | Host and guest workflow | Game files |
+| --- | --- | --- |
+| **Rooms** | One player creates a room on their deployment and shares an invite. The guest opens the host's site and joins without setting up a deployment. | Each browser keeps its own copy in the host site's OPFS. A browser visiting a different host origin needs its own installation there. |
+| **Federation** | Each player opens their own compatible deployment. The host creates a Smart Room Code and the guest joins from their own site. | Each player can reuse their own origin's installation across Federated matches. |
 
-- Each friend maintains a permanent personal website and independent deployment.
-- Each browser imports its own game data once into origin-specific storage (OPFS or the upstream equivalent).
-- Players can use their own existing import when playing other friends, without switching origins or transferring the game assets.
-- It demonstrates the second major Backyard Connect module; Football already demonstrates Rooms.
+Both modes share the game UI, compatibility checks, deterministic engine, and transport adapter through the SDK's `RoomSession` interface. Use distinct room creation and admission flows with the corresponding SDK server handlers. Stage 4 implements Rooms first. Stage 5 adds Federation to the same app and regression-tests Rooms. The game engine and its per-frame transport requirements are the same in both modes.
 
-Rooms is technically sufficient for one pair using one shared site and is simpler to deploy. Federation is chosen for independent personal origins, not for an inherent latency advantage.
+In Federation, each player runs the app on their own origin.
 
 ```text
 Player A                                Player B
@@ -139,7 +139,7 @@ Backyard Connect Federation <--- Smart Room Code ---> Federation
 
 The diagram is conceptual. Each independent deployment has its own configuration and backend. Verify the released SDK's actual allocation of admission, signaling, invitation validation, seat roles and cross-origin coordination. Do not design a second Smart Room Code protocol.
 
-No required central Backyard-operated service, account or shared game server. No mandatory paid provider for the base deployment. Vercel and Upstash are the proposed hosting/coordination services; verify plan limits, licensing/terms, configuration and build constraints before promising free deployment. Optional TURN uses the framework's supported provider configuration; Turnix was previously discussed, but exact released support and current plans must be checked. A direct path is not guaranteed on restrictive networks.
+Solo play and both multiplayer modes with manually imported game files require no central Backyard-operated service or shared game server. An optional signer for shared asset downloads is described in [§8.4](#84-deferred-automatic-game-downloads-with-tigris). Vercel and Upstash are the proposed hosting and coordination services. Verify plan limits, terms, and build constraints before publishing cost expectations. Verify the released SDK's TURN support, provider configuration, and behavior on restrictive networks.
 
 ## 6. Preserve Cricket 07 multiplayer semantics
 
@@ -181,7 +181,7 @@ Use upstream Rooms/Federation examples and the Football integration as reference
 
 ### 8.1 Deployment target
 
-The final application should be forkable and importable into Vercel with documented build settings and environment variables. Each owner configures their own deployment, credentials and optional relay. Both players use their own site. No owner should have to fork or manually install Backyard Connect separately.
+The final application should be forkable and importable into Vercel with documented build settings and environment variables. Each owner configures their own deployment, credentials, and optional relay. In Rooms, the guest joins on the host's site. In Federation, each player uses their own site. The app installs Backyard Connect as a pinned dependency.
 
 Do not treat the existing Lite files or downloaded runtime as public deployment inputs. Decide how to initialize the runtime lawfully before designing the final deploy button. Possible solutions include a runtime explicitly licensed for redistribution, or a supported local build/import workflow using users' own authorized game copies. Browser import of a runtime as well as data is an engineering proposal; worker URLs, CSP, cross-origin isolation, caching, memory and browser support need validation. If this cannot be made fork-and-deploy without an additional user build step, document the limitation transparently and seek owner approval. Do not claim a one-click playable deployment until tested.
 
@@ -191,7 +191,7 @@ Vercel should serve only authorized app/runtime files and room APIs. Redis shoul
 
 Verify the upstream requirements for WebGPU, WebAssembly threads, SharedArrayBuffer, secure context and cross-origin isolation. The upstream hosting instructions require COOP/COEP. Inspect `web/make_site.sh` and `web/serve.py` for exact values; a typical setup uses `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Verify response headers, MIME types (including `application/wasm`), workers, static asset paths, service worker scope and isolation in actual local and deployed browsers. Do not weaken security settings to make the app work. Cross-origin Federation API calls must also satisfy the SDK's intended CORS and admission policy.
 
-Check runtime decoded file size, Vercel build/deployment limits and browser storage/memory constraints. Do not infer deployability from compressed network transfer size. The original browser storage is scoped to the original site; neither localhost nor a Vercel deployment can directly read it. Import files through a user-authorized local file picker, validate completeness, display progress and allow removal. Do not fetch from the original site's game-asset or runtime URLs as a hidden production dependency.
+Check runtime decoded file size, Vercel build and deployment limits, and browser storage and memory constraints. The original browser storage is scoped to the original site. Provide a user-authorized manual folder import, validate completeness, display progress, and allow removal. Stage 7 will add manual ZIP import and, where authorized, automatic download from the configured storage provider. Use approved sources for production assets and runtime files.
 
 ### 8.3 Secrets, privacy and abuse prevention
 
@@ -203,6 +203,21 @@ Check runtime decoded file size, Vercel build/deployment limits and browser stor
 - Do not execute unverified native binaries. Do not disable browser protections, antivirus or upstream executable validation.
 - Preserve MIT notices and attribution for upstream code. Identify the project as unofficial and not affiliated with Electronic Arts. Do not imply that ownership of a game copy grants permission to redistribute it or its compiled derivative.
 
+### 8.4 Deferred automatic game downloads with Tigris
+
+Use **Tigris Object Storage** for optional automatic game asset downloads in Stage 7, after independent browser play and both multiplayer modes are stable. The owner reports creating a Tigris account and private bucket, uploading a compressed game archive, generating a pre-signed GET URL, and successfully downloading the archive without adding a payment source. The owner reports that enabling public access on this bucket requires a payment source. Keep the bucket private and verify the account's current requirements before release. The manual download test established that the link works. The app installer and distribution permission remain separate release checks.
+
+Tigris supports large archives, S3-compatible APIs, and programmatically issued pre-signed URLs. The published plan includes a Standard storage and request allowance and zero egress fees. Direct downloads avoid routing the archive through Vercel Functions or Redis and give eligible visitors an alternative to obtaining and importing files manually. Recheck quotas, request charges, and account restrictions in Stage 7. [Tigris pricing](https://www.tigrisdata.com/pricing/) · [Tigris presigned URL capabilities](https://www.tigrisdata.com/features/)
+
+1. When the app opens, check OPFS for a compatible completed installation and reuse it when present.
+2. If assets are missing, offer **Download & Install** on deployments with authorized downloads enabled. A stable server-side endpoint checks the requester's authorization and rate limits issuance. It signs only the configured archive and returns a fresh, short-lived GET URL through the S3-compatible API.
+3. The browser downloads directly from Tigris, displays progress, verifies the archive against trusted integrity metadata, and extracts and validates the files in OPFS. Mark the installation complete only after validation. Support errors and retries, including requesting a fresh URL after expiry and handling incomplete installs.
+4. Keep manual folder and ZIP import available. Both paths install to the same origin-local storage and use the same compatibility checks.
+
+Keep storage credentials in server-side environment variables with read-only access scoped to the required archive. Avoid embedding signed URLs in source or logging them. Verify bucket CORS and browser COOP/COEP compatibility in an actual deployed browser. Keep storage configuration independent of Backyard Connect. If deployments use one shared bucket, use a secured central signing API and retain credentials with the service operator. Play with manually imported files must remain available independently of the signer. Establish distribution permissions before enabling downloads. Keep game archives, proprietary runtime binaries, and credentials out of Git, build output, and release artifacts.
+
+Stages 4–6 continue with the existing authorized local game files and runtime. Tigris implementation and testing belong in Stage 7.
+
 ## 9. Initial repository setup — authorized documentation only
 
 The first Codex task is a **Stage 1 investigation**, not game implementation. Before proposing changes, create the following two files in `D:\backyard-cricket07\` if they do not exist. If either already exists, inspect it and make only safe additive changes. Do not overwrite the upstream clone's README or `.gitignore`.
@@ -213,7 +228,7 @@ Create a concise, truthful initial project README with:
 
 - Project name, Phase 3 purpose, and development status (investigation, not playable yet).
 - The relationship to Backyard Connect and Backyard Football, plus upstream Cricket 07 browser port attribution and links.
-- Federation as the final target, Rooms as a possible temporary test milestone, and preservation of deterministic lockstep.
+- Rooms and Federation as release modes in the same app, with preservation of deterministic lockstep.
 - Current local workspace layout and what each directory contains, with a clear distinction between licensed source and untracked local inputs.
 - A bring-your-own-authorized-game/runtime policy and explicit warning that the upstream license does not cover EA game content or proprietary-derived runtime binaries.
 - The planned fork/configure/deploy/import/play workflow labeled as a future target, not working setup instructions.
@@ -285,19 +300,19 @@ Before a future first commit, audit staged file paths and sizes, check for crede
 
 ## 10. Stage-wise roadmap
 
-Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion and a written report before advancing. The immediate exception is the initial README and `.gitignore` creation plus read-only Stage 1 inventory, which the owner has requested now. Use `docs/stages/stage-01-report.md` etc. after a tracked app structure is approved; the first findings can be returned in chat. Do not mark a stage passed from documentation alone.
+Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stages 1–3 remain complete as documented. The dual-mode release decision and deferred storage work do not reopen them.
 
 | Stage | Objective | Exit condition |
 |---|---|---|
 | 1 | Workspace foundation and runtime feasibility | Initial README and `.gitignore` created; inventory, upstream commit, file sizes/hashes, source/runtime compatibility evidence, permissions and blockers recorded; localhost plan ready for approval. |
 | 2 | Independent local Cricket 07 baseline | With appropriate authorization and approved runtime, start the game independently of the original website. Confirm import, rendering, input, audio and a playable solo match on localhost. |
 | 3 | Netplay baseline and adapter design | Inspect and document upstream lockstep packet flow, exported hooks, delivery requirements and desync detection. Verify baseline online behavior with authorized setup, where feasible; distinguish untested portions. Approve the adapter contract. |
-| 4 | Backyard Connect SDK and Rooms integration | Install the pinned release; replace the necessary room/transport glue in a minimal test using Rooms; demonstrate actual two-player cricket, not merely text exchange. Preserve lockstep and desync checks. |
-| 5 | Federation integration | Two independent local origins with separate room stores and authorized compatible game inputs use a Smart Room Code. Each player stays on their own site; both play the same match. No reliance on the original public netplay server. |
-| 6 | Hardening, compatibility and performance | Test input ordering, lag, disconnect behavior, version mismatch, desync, direct/relay connectivity, resource usage, security and supported browser combinations. Record actual results, limitations and pending live checks. |
-| 7 | Deployment and release | Establish lawful runtime distribution/import strategy; verify independent fresh-fork deployments, server configuration, browser headers, asset import, cross-network match and documentation. Release only permitted files after owner approval. |
+| 4 | Backyard Connect SDK and Rooms integration | Install the pinned release and demonstrate actual two-player cricket on one deployment through Rooms. Preserve lockstep and desync checks using the shared adapter. |
+| 5 | Federation integration in the same app | Add the Smart Room Code flow. Verify two independent origins use their own room stores and game installations to play one match through Federation. Verify Rooms still works on one shared origin. Both paths operate independently of the original public netplay server. |
+| 6 | Hardening, compatibility and performance | Exercise both modes for input ordering, lag, disconnects, version mismatch, desync, direct and relay connectivity, resource usage, security, and browser compatibility. Record results and remaining live checks. |
+| 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Implement and test [optional Tigris downloads](#84-deferred-automatic-game-downloads-with-tigris) once the core app is stable. Enable archive distribution only with permission and release permitted files after owner approval. |
 
-### 10.1 Stage 1 — current instructions in detail
+### 10.1 Stage 1 — original investigation instructions
 
 1. Read this context fully. Confirm the workspace location and inspect all three directories. Create the root README and protective `.gitignore` as described above.
 2. Record the upstream source commit and license, exact file names, total sizes and SHA-256 hashes for the two runtime files and relevant local executable. Report hashes and metadata, not proprietary file contents. Use safe local file inspection only.
@@ -312,10 +327,11 @@ The only file changes authorized at this point are the root README and `.gitigno
 ### 10.2 Release acceptance criteria
 
 - A clean fork installs the pinned public SDK automatically with no local absolute-path dependency.
-- Each player's independent site has its own configuration and can import authorized compatible game files/runtime by the documented method.
+- Deployments have documented configuration and can install authorized compatible game files and runtime inputs. Manual folder and ZIP imports work independently of automatic downloads.
 - The game can run solo without original public site or central Backyard services.
 - Both peers agree on game build and compatibility before starting; incompatible builds are rejected clearly.
-- Federation connects two independent deployments and supports real match gameplay with lockstep intact.
+- The same app supports real matches through both Rooms and Federation with lockstep intact. Rooms supports host-site invites. Federation connects independent deployments with a Smart Room Code.
+- Where authorized downloads are enabled, the permanent signing endpoint issues fresh short-lived URLs. The browser downloads directly, verifies integrity, installs in OPFS, and reuses the installation on later visits. Verify expiry and failure recovery end to end.
 - A direct connection is demonstrated where networks permit; optional TURN is tested on restrictive networks. No claim that every network works without TURN.
 - Both players' frame/input synchronization and memory hash checks work; gameplay remains responsive under measured conditions. Report RTT, frame progress, bandwidth, stalls and desync count rather than inventing performance figures.
 - Disconnects and failed reconnects are handled safely. If match state cannot be restored deterministically, end or restart the match clearly rather than silently resuming a divergent simulation.
@@ -332,4 +348,4 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
 - At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
 
-**Immediate instruction:** Read this context, create the root README and `.gitignore`, perform the read-only Stage 1 investigation, then present the findings and Stage 2 proposal. Do not begin implementation or integrate Backyard Connect yet.
+**Stages 1–3 are documented.** Begin Stage 4 Rooms integration only after owner approval. Add Federation in Stage 5 and defer Tigris to Stage 7.

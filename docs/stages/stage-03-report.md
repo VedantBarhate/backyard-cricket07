@@ -66,3 +66,9 @@ Upstream assigns stable slots via the room lobby and sends a `start` event conta
 6. **End or restart cleanly on a lost match.** Leave the engine waiting for required input during a brief stall. For the first integration, end the in-progress match on a broken session or confirmed desync and require a new match ID after the room reconnects. Same-match recovery would require both peers to establish continuity and replay bounded, authenticated history. Expose desync frame, input delay, RTT, selected ICE path when available, and stalls. Use SDK-supported TURN for relaying DataChannels if needed. The upstream room WebSocket relay is baseline behavior only.
 
 The contract was checked against the `backyard-connect` `0.1.0-alpha.0` package already installed for Backyard Football. Its public session interface exposes `send`, `onMessage`, `onStateChange`, `deliveryModes`, `maxPayloadBytes`, and `ping`. The SDK distinguishes `backpressure`, `not-connected`, and other send failures. Federation returns a `RoomSession` and uses its own Smart Room Code. The SDK was neither installed nor called from Cricket during Stage 3.
+
+## Release scope agreed after Stage 3
+
+The release will retain both Rooms and Federation in one app. Stage 4 integrates Rooms on one origin. Stage 5 adds Federation across independent origins and checks that Rooms still works. Both lobby flows hand the admitted session to the same adapter. The local netplay evidence above remains the Stage 3 baseline.
+
+Automatic downloads from a private Tigris bucket are deferred to Stage 7 and require distribution permission. The next integration stages continue with local game files and the existing runtime. [Project roadmap](../../cricket_context.md#10-stage-wise-roadmap) · [Deferred Tigris design](../../cricket_context.md#84-deferred-automatic-game-downloads-with-tigris)
