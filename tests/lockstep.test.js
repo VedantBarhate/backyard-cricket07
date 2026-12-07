@@ -36,7 +36,17 @@ function fixture(t) {
   }
   const settle = () => new Promise(resolve => { now = setImmediate(resolve); });
   t.after(() => clearImmediate(now));
-  return { owner, guest, mount, outcomes, settle };
+  async function prepare() {
+    const first = mount(owner);
+    const second = mount(guest);
+    first.pump();
+    second.pump();
+    await settle();
+    first.start(6);
+    await settle();
+    return { first, second, match: outcomes.started[0].id };
+  }
+  return { owner, guest, mount, outcomes, settle, prepare };
 }
 
 test('both slots agree on startup and early frames reach the guest once', async t => {
@@ -96,4 +106,58 @@ test('a popped frame survives SDK backpressure and connection loss ends the matc
   owner.changed('disconnected');
   assert.match(outcomes.ended[0], /Connection lost/);
   assert(first.disposed);
+});
+
+test('reordered inputs are delivered by frame and consumed input is ignored', async t => {
+  const { guest, prepare } = fixture(t);
+  const { second, match } = await prepare();
+  let frame = 6;
+  const received = [];
+  second.attach({
+    _netplay_status: index => index === 0 ? frame : 0,
+    _netplay_pop: () => 0,
+    _netplay_remote_input: (slot, tick) => received.push([slot, tick]),
+  });
+  const receive = (...frames) => guest.message({ kind: 'json', value: {
+    v: 1, type: 'frames', match, d: frames.map(tick => [0, tick, 0, 0, 0, 0, 0, 16667]), h: [],
+  } }, 'reliable');
+  receive(8, 7, 8, 6);
+  frame = 9;
+  receive(7, 8, 10);
+  assert.deepEqual(received, [[0, 8], [0, 7], [0, 10]]);
+});
+
+test('a batch with an invalid later record never delivers its valid prefix', async t => {
+  const { guest, prepare, outcomes } = fixture(t);
+  const { second, match } = await prepare();
+  const received = [];
+  second.attach({ _netplay_status: () => 0, _netplay_pop: () => 0, _netplay_remote_input: input => received.push(input) });
+  guest.message({ kind: 'json', value: { v: 1, type: 'frames', match, d: [
+    [0, 7, 0, 0, 0, 0, 0, 16667], [0, 121, 0, 0, 0, 0, 0, 16667],
+  ], h: [] } }, 'reliable');
+  assert.deepEqual(received, []);
+  assert.match(outcomes.ended[0], /invalid match message/);
+});
+
+test('the lobby drops its compatibility state when an established peer disconnects before start', async t => {
+  const { owner, mount, outcomes } = fixture(t);
+  const client = mount(owner);
+  owner.changed('disconnected');
+  assert.match(outcomes.ended[0], /Connection lost/);
+  assert(client.disposed);
+  assert.equal(client.canStart, false);
+});
+
+test('fresh progress wins over a late timer, while sustained lack of input ends the match', async t => {
+  const { prepare, outcomes } = fixture(t);
+  const { first } = await prepare();
+  let frame = 0;
+  first.attach({ _netplay_status: index => index === 0 ? frame : 0, _netplay_pop: () => 0 });
+  first.lastProgress = performance.now() - 21_000;
+  frame = 1;
+  first.pump();
+  assert.deepEqual(outcomes.ended, []);
+  first.lastProgress = performance.now() - 21_000;
+  first.pump();
+  assert.match(outcomes.ended[0], /waiting for input/);
 });

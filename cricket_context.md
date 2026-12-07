@@ -300,7 +300,7 @@ Before a future first commit, audit staged file paths and sizes, check for crede
 
 ## 10. Stage-wise roadmap
 
-Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stages 1–5 are documented. The dual-mode release decision and deferred storage work do not reopen completed stages.
+Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stage 6A covers UI improvements and owner-selected tweaks after Stage 6. It precedes deployment in Stage 7.
 
 | Stage | Objective | Exit condition |
 |---|---|---|
@@ -310,6 +310,7 @@ Advance one stage at a time. Each stage requires a short plan, owner approval be
 | 4 | Backyard Connect SDK and Rooms integration | Install the pinned release and demonstrate actual two-player cricket on one deployment through Rooms. Preserve lockstep and desync checks using the shared adapter. |
 | 5 | Federation integration in the same app | Add the Smart Room Code flow. Verify two independent origins use their own room stores and game installations to play one match through Federation. Verify Rooms still works on one shared origin. Both paths operate independently of the original public netplay server. |
 | 6 | Hardening, compatibility and performance | Exercise both modes for input ordering, lag, disconnects, version mismatch, desync, direct and relay connectivity, resource usage, security, and browser compatibility. Record results and remaining live checks. |
+| 6A | UI improvements and project tweaks | Agree on the UI and tweak scope with the owner. Verify the revised launcher and match flows for both multiplayer modes and solo play before starting Stage 7. |
 | 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Implement and test [optional Tigris downloads](#84-deferred-automatic-game-downloads-with-tigris) once the core app is stable. Enable archive distribution only with permission and release permitted files after owner approval. |
 
 ### 10.1 Stage 1 — original investigation instructions
@@ -348,4 +349,4 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
 - At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
 
-**Stage 5 Federation is verified across two local origins.** Begin Stage 6 hardening only after owner approval. Tigris remains deferred to Stage 7.
+**The next stage after Stage 6 is UI improvements and project tweaks.** Begin Stage 6A only after owner approval. Deployment and Tigris remain in Stage 7.
