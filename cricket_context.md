@@ -12,7 +12,7 @@ The intended final experience is:
 
 **Fork → Configure → Deploy → Install compatible game files → Create or join a Rooms or Federation match → Play.**
 
-The same app will offer a host-site invite through Rooms and a Smart Room Code through Federation. Game installation will support manual import and, where authorized distribution is available, an optional automatic download. The distribution and initialization of the proprietary-derived runtime remain a separate release requirement.
+The same app offers **Shared Backyard** for host-site invites through Rooms and **Connect Backyards** for Smart Room Codes through Federation. Owners unlock their site before opening the launcher or starting solo play. A Shared Backyard invitation admits a guest to one match without the owner passphrase. Game installation supports manual folder import. Optional automatic download and the distribution and initialization of the proprietary-derived runtime are Stage 7 release work.
 
 ## 2. Backyard ecosystem and references
 
@@ -20,7 +20,7 @@ The same app will offer a host-site invite through Rooms and a Smart Room Code t
 |---|---|---|
 | `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
 | `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
-| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Rooms and Federation | Stage 5 Federation verified across two localhost origins |
+| `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Rooms and Federation | Stage 6 verified both modes and local TURN. Stage 6A redesigns the launcher. |
 | `backyard-download-api` | Owner-operated Vercel service that signs approved archive downloads from private Tigris storage | Planned for Stage 7 |
 
 References:
@@ -115,8 +115,8 @@ Release one Backyard Cricket 07 app with **both Backyard Connect Rooms and Feder
 
 | Mode | Host and guest workflow | Game files |
 | --- | --- | --- |
-| **Rooms** | One player creates a room on their deployment and shares an invite. The guest opens the host's site and joins without setting up a deployment. | Each browser keeps its own copy in the host site's OPFS. A browser visiting a different host origin needs its own installation there. |
-| **Federation** | Each player opens their own compatible deployment. The host creates a Smart Room Code and the guest joins from their own site. | Each player can reuse their own origin's installation across Federated matches. |
+| **Shared Backyard** (Rooms) | An authenticated owner creates a match and shares a code or invitation link. The guest opens the host's site and joins without an owner passphrase or deployment of their own. | Each browser keeps its own copy in the host site's OPFS. A browser visiting a different host origin needs its own installation there. |
+| **Connect Backyards** (Federation) | Each player authenticates on their own compatible deployment. The host creates a Smart Room Code and the guest enters it on their own site. | Each player can reuse their own origin's installation across Connect Backyards matches. |
 
 Both modes share the game UI, compatibility checks, deterministic engine, and transport adapter through the SDK's `RoomSession` interface. Use distinct room creation and admission flows with the corresponding SDK server handlers. Stage 4 implements Rooms first. Stage 5 adds Federation to the same app and regression-tests Rooms. The game engine and its per-frame transport requirements are the same in both modes.
 
@@ -154,7 +154,7 @@ Preserve:
 - Existing memory hash/desync detection and compatibility checks.
 - Existing player role and controller mapping, match startup and reset behavior.
 - Existing WebAssembly/worker, WebGPU, audio, keyboard, gamepad and supported mobile-control behavior where applicable.
-- Existing solo play without requiring multiplayer credentials.
+- Existing solo gameplay after site-owner authentication. Solo play uses the local runtime and installed files and requires no multiplayer match.
 
 Inspect the actual upstream network packet format and message semantics before designing an adapter. Required messages must not be silently dropped, reordered or delayed beyond protocol assumptions. Use the SDK delivery mode appropriate to each existing message class; do not assume unreliable delivery is safe for lockstep. Retain bounded buffering, validation, timeouts and backpressure. If an essential feature is unavailable in the SDK, report it and request an explicit architectural decision instead of editing the released dependency or adding an unapproved relay.
 
@@ -233,6 +233,8 @@ The Cricket repository will contain the **Download & Install** UI, shared browse
 
 Rooms and Federation share this installer, compatibility checks, and origin-local OPFS storage. Keep manual folder and ZIP import available when no signer token is configured or the service is unavailable. The signer is a central dependency for new automatic installations. Existing installations and manual imports remain usable independently, and gameplay continues between browsers using Backyard Connect and WebRTC. Keep the signer replaceable and configurable.
 
+In Stage 6A, the pending **Download Game** action appears beside the working **Choose a folder** button wherever an eligible player needs an installation. Move the separate folder button off the main menu after the Stage 7 download flow is verified. Keep manual imports available in game management and as a fallback for invited guests who cannot use automatic download.
+
 #### Security requirements
 
 - The Cricket backend must verify player authorization before requesting a URL, including the deployment owner and guests with valid game access in Rooms or Federation. Allow authorized guests to install before the game-file compatibility check. Reject requests without valid owner or guest authorization so the backend cannot become an open proxy for its private token.
@@ -249,6 +251,13 @@ Rooms and Federation share this installer, compatibility checks, and origin-loca
 - Verify a fresh-fork Vercel setup, playable Rooms and Federation sessions after installation, and continued play with an existing installation during a signer outage. Check repositories, frontend bundles, caches, and logs for leaked secrets or signed URLs. Record actual Tigris and Vercel resource use before enabling distribution.
 
 Create, deploy, and test the signer and installer only in Stage 7. Continue the current plan with the authorized local game files and runtime. This feature requires no changes to Backyard Connect or repetition of completed stages.
+
+### 8.5 Stage 6A launcher and match access
+
+- The initial screen offers **Unlock Backyard** and **Join a Friend’s Match**. One passphrase submission opens the local SDK owner sessions for the enabled match modes. The server verifies the HttpOnly sessions on reload and before serving the protected runtime. Logout revokes the owner sessions. A guest code grants match access only, and the server revalidates the corresponding Rooms credential when a guest requests runtime files.
+- An owner can launch **Solo** directly when files are installed, or use **Multiplayer** to create and join either mode. Create and join screens show the SDK codes verbatim. Shared Backyard can also share a link on the same site. Connect Backyards uses the guest’s own authenticated deployment.
+- Both modes use one lobby. Invited guests can install files after admission without unlocking the owner menu. The lobby shows both seats, file and compatibility status, readiness, and connection details. The host can start only after both clients are ready, connected, and compatible. Leave and cancel release the SDK session.
+- **Settings** manages game files and controls. **Help & instructions** covers installation, mode choice, keyboard controls, and connection problems. OPFS installations are reused on the same browser profile and origin.
 
 ## 9. Initial repository setup — authorized documentation only
 
@@ -332,7 +341,7 @@ Before a future first commit, audit staged file paths and sizes, check for crede
 
 ## 10. Stage-wise roadmap
 
-Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stage 6A covers UI improvements and owner-selected tweaks after Stage 6. It precedes deployment in Stage 7.
+Advance one stage at a time. Each stage requires a short plan, owner approval before implementation, evidence of completion, and a written report in `docs/stages/`. Stage 6A covers the private launcher and match flow after Stage 6. It precedes deployment in Stage 7.
 
 | Stage | Objective | Exit condition |
 |---|---|---|
@@ -342,7 +351,7 @@ Advance one stage at a time. Each stage requires a short plan, owner approval be
 | 4 | Backyard Connect SDK and Rooms integration | Install the pinned release and demonstrate actual two-player cricket on one deployment through Rooms. Preserve lockstep and desync checks using the shared adapter. |
 | 5 | Federation integration in the same app | Add the Smart Room Code flow. Verify two independent origins use their own room stores and game installations to play one match through Federation. Verify Rooms still works on one shared origin. Both paths operate independently of the original public netplay server. |
 | 6 | Hardening, compatibility and performance | Exercise both modes for input ordering, lag, disconnects, version mismatch, desync, direct and relay connectivity, resource usage, security, and browser compatibility. Record results and remaining live checks. |
-| 6A | UI improvements and project tweaks | Agree on the UI and tweak scope with the owner. Verify the revised launcher and match flows for both multiplayer modes and solo play before starting Stage 7. |
+| 6A | Private launcher and match flow redesign | Verify the [launcher and match access](#85-stage-6a-launcher-and-match-access), authenticated solo play, passphrase-free invited guests, and both modes in the shared lobby. Document automated tests and screenshots. |
 | 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Build and deploy the separate `backyard-download-api` service and verify both authorization checks, rate limits, and the shared [optional Tigris installer](#84-deferred-automatic-game-downloads-with-tigris). Enable archive distribution only with permission and release permitted files after owner approval. |
 
 ### 10.1 Stage 1 — original investigation instructions
@@ -361,7 +370,7 @@ The only file changes authorized at this point are the root README and `.gitigno
 
 - A clean fork installs the pinned public SDK automatically with no local absolute-path dependency.
 - Deployments have documented configuration and can install authorized compatible game files and runtime inputs. Manual folder and ZIP imports work independently of automatic downloads.
-- The game can run solo without original public site or central Backyard services.
+- The site owner can unlock and run solo without the original public site or central Backyard services. Guests and unauthenticated visitors cannot launch solo via the app.
 - Both peers agree on game build and compatibility before starting; incompatible builds are rejected clearly.
 - The same app supports real matches through both Rooms and Federation with lockstep intact. Rooms supports host-site invites. Federation connects independent deployments with a Smart Room Code.
 - Where authorized downloads are enabled, the Cricket backend authorizes the owner or guest and the central signer authorizes the deployment before issuing a temporary URL. Existing installations and manual imports work with the signer disabled. Verify direct download, installation, reuse, and the security and recovery cases in [§8.4](#stage-7-verification).
@@ -381,4 +390,4 @@ The only file changes authorized at this point are the root README and `.gitigno
 - The owner performs commits, pushes and release actions. Do not publish or perform destructive operations without explicit approval.
 - At the end of each stage summarize changed files, design decisions, test commands and actual results, unresolved issues and next stage. Stop for approval.
 
-**The next stage after Stage 6 is UI improvements and project tweaks.** Begin Stage 6A only after owner approval. Deployment, the separate signing API, and optional Tigris downloads belong to Stage 7.
+**Stage 6A covers the private launcher and match flow.** Begin Stage 7 deployment, the separate signing API, and optional Tigris downloads after owner approval.

@@ -4,98 +4,203 @@ import { buildFingerprint } from './compatibility.js';
 import { LockstepSession } from './lockstep.js';
 
 const byId = id => document.getElementById(id);
+const write = (id, text) => { if (byId(id).textContent !== text) byId(id).textContent = text; };
 const noticeKey = 'backyard-cricket-room-notice';
-const errorMessages = {
-  'invalid-invite': 'That invitation or Smart Room Code is invalid or expired.',
-  occupied: 'This room already has a guest.',
+const modes = {
+  rooms: {
+    name: 'Shared Backyard',
+    create: 'Send the invitation to your friend so they can join on this website.',
+    join: 'Make sure you are on your friend’s Backyard Cricket 07 website.',
+  },
+  federation: {
+    name: 'Connect Backyards',
+    create: 'Send the joining code to your friend so they can enter it on their own website.',
+    join: 'Stay on your own Backyard Cricket 07 website and enter the code from your friend.',
+  },
+};
+const errors = {
+  'invalid-invite': 'That joining code is invalid or expired. Ask your friend for a new one.',
+  'invalid-input': 'Check what you entered and try again.',
+  occupied: 'That code already has a guest. Ask your friend to create a new match.',
   unauthorized: 'The passphrase is incorrect or your session expired.',
   'rate-limited': 'Too many attempts. Try again in a moment.',
-  'configuration-unavailable': 'This multiplayer mode is unavailable on the local server.',
-  'untrusted-origin': 'This Smart Room Code points to an unconfigured peer site.',
-  incompatible: 'The peer site runs an incompatible app version.',
+  'configuration-unavailable': 'This option is unavailable on this website.',
+  'untrusted-origin': 'This website is not configured to connect to your friend’s site.',
+  incompatible: 'Your friend’s site is running a different game app version.',
+  'not-found': 'That match has closed or expired. Ask your friend for a new code.',
 };
+
+function messageFor(error) {
+  return error instanceof RoomsError || error instanceof FederationError
+    ? errors[error.code] ?? 'Could not connect. Check your connection and try again.' : error.message;
+}
 
 function invitationCode(input) {
   const value = input.trim();
   if (!/^https?:\/\//i.test(value)) return value;
-  const url = new URL(value);
-  if (url.origin !== location.origin) return '';
+  const url = URL.parse(value);
+  if (url?.origin !== location.origin) return '';
   return new URLSearchParams(url.hash.slice(1)).get('invite') ?? '';
 }
 
-export async function mountRooms({ startGame, gameDir, show }) {
+export async function mountRooms({ startGame, checkBrowser, gameDir, readInstallation, importGame, removeGame, downloadGame, show }) {
+  const response = await fetch('/federation-config');
+  if (!response.ok) throw new Error('Could not load the Backyard configuration. Reload to try again.');
+  const { ownerEnabled, enabled, trustedOrigins } = await response.json();
   const peer = { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 };
   const rooms = createRoomsClient({ peer });
-  const response = await fetch('/federation-config');
-  if (!response.ok) throw new Error('Could not load multiplayer settings.');
-  const { enabled, trustedOrigins } = await response.json();
   const federation = enabled && createFederationClient({ peer, trustedOrigins, allowLoopbackHttp: location.protocol === 'http:' });
-  const mode = byId('multiplayer-mode');
-  const guestPassphrase = byId('federation-guest-passphrase');
-  const federated = () => mode.value === 'federation';
-  byId('multiplayer-mode-field').hidden = !federation;
-  function showMode() {
-    guestPassphrase.disabled = !federated();
-    guestPassphrase.required = federated();
-    byId('federation-guest-auth').hidden = !federated();
-    byId('rooms-code-label').textContent = federated() ? 'Smart Room Code' : 'Room invite';
-  }
-  mode.onchange = () => {
-    byId('rooms-code').value = '';
-    guestPassphrase.value = '';
-    byId('rooms-message').textContent = '';
-    showMode();
-  };
-  showMode();
+  const clients = { rooms, federation };
+  const install = byId('install-card');
+  const folder = byId('folder');
+  const dialog = byId('remove-dialog');
+  const passphrase = byId('owner-passphrase');
+  const status = await fetch('/api/owner');
+  if (!status.ok) throw new Error('Could not check your session. Reload to try again.');
+  let owner = (await status.json()).authorized;
+  let view = 'auth';
+  let mode = 'rooms';
+  let marker;
   let room;
   let lockstep;
+  let invitation;
   let busy = false;
+  let importing = false;
   let ending = false;
   let playing = false;
   let ping;
   let path;
+  let lastConnection;
   let timer;
-  function consumeInvite() {
-    const invite = new URLSearchParams(location.hash.slice(1)).get('invite');
-    if (invite) {
-      mode.value = 'rooms';
-      showMode();
-      byId('rooms-code').value = invite;
-      history.replaceState(history.state, '', `${location.pathname}${location.search}`);
+  let nextSample;
+
+  const notice = sessionStorage.getItem(noticeKey);
+  if (notice) sessionStorage.removeItem(noticeKey);
+  for (const button of document.querySelectorAll('[data-create="federation"], [data-join="federation"]')) button.disabled = !federation;
+  byId('connect-unavailable').hidden = Boolean(federation);
+  byId('paste-code').hidden = typeof navigator.clipboard?.readText !== 'function';
+
+  function renderInstall() {
+    const lobby = view === 'lobby';
+    byId('install-card').hidden = !(['home', 'settings'].includes(view) || (lobby && !marker));
+    byId('install-actions').hidden = Boolean(marker) || importing;
+    byId('remove-game').disabled = byId('reinstall').disabled = !marker || importing;
+    byId('play').disabled = !owner || !marker || busy || importing;
+    write('install-title', marker ? 'Game Installed and Ready' : 'Game Not Installed');
+    write('install-summary', marker
+      ? (marker.edition || (view === 'settings' && marker.version ? 'Installation ID ' + marker.version : 'Installed in this browser.'))
+      : 'Install once per browser profile and website while browser storage is intact.');
+  }
+
+  function navigate(next) {
+    view = next;
+    const slots = { home: 'home-install', settings: 'settings-install', lobby: 'guest-install-slot' };
+    if (slots[next]) byId(slots[next]).append(install);
+    byId('owner-nav').hidden = !owner || Boolean(room);
+    if (next === 'settings') write('diagnostics', lastConnection ?? (federation
+      ? 'Both match types are available. Connection details appear after you connect.'
+      : 'Shared Backyard is enabled. Connection details appear after you connect.'));
+    show(next);
+    renderInstall();
+  }
+
+  function applyBusy() {
+    for (const id of ['unlock', 'guest-join', 'owner-passphrase', 'show-passphrase']) byId(id).disabled = busy || !ownerEnabled;
+    for (const id of ['rooms-join', 'logout', 'cancel-match', 'renew-invite']) byId(id).disabled = busy || importing;
+    byId('unlock').textContent = busy && view === 'auth' ? 'Unlocking…' : 'Unlock Backyard';
+    byId('rooms-join').textContent = busy && view === 'join' ? 'Joining…' : 'Join Match';
+    for (const button of document.querySelectorAll('[data-go], [data-create], [data-join], #join-back, #manage-files')) {
+      button.disabled = busy || importing || (button.matches('[data-create="federation"], [data-join="federation"]') && !federation);
     }
+    render();
+  }
+
+  async function withAction(errorId, action) {
+    if (busy || importing || ending) return;
+    busy = true;
+    write(errorId, '');
+    applyBusy();
+    try { await action(); }
+    catch (error) { write(errorId, messageFor(error)); }
+    finally { busy = false; applyBusy(); }
+  }
+
+  async function ownerActive() {
+    if (!owner) return false;
+    const result = await fetch('/api/owner');
+    if (!result.ok) throw new Error('Could not check your session. Try again.');
+    owner = (await result.json()).authorized;
+    if (!owner) {
+      write('auth-message', 'Your session expired. Unlock Backyard again.');
+      navigate('auth');
+    }
+    return owner;
+  }
+
+  function openJoin(selected, code = '') {
+    if (room || (!owner && selected !== 'rooms') || !clients[selected]) return;
+    mode = selected;
+    write('join-mode', modes[selected].name);
+    write('join-instruction', modes[selected].join);
+    write('rooms-message', '');
+    byId('rooms-code').value = code;
+    navigate('join');
+    byId('rooms-code').focus();
+  }
+
+  function consumeInvite() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (!params.has('invite') || room || busy || playing || !ownerEnabled) return false;
+    openJoin('rooms', params.get('invite'));
+    history.replaceState(history.state, '', location.pathname + location.search);
+    return true;
+  }
+
+  function showInvitation() {
+    byId('invitation-fields').hidden = !invitation;
+    byId('share-website').hidden = byId('copy-invite').hidden = mode !== 'rooms';
+    byId('website-url').value = location.origin;
+    byId('rooms-invite').value = invitation?.code ?? '';
+    write('copy-status', '');
+    render();
+  }
+
+  function renderSeat(role, local, present, ready) {
+    byId(role + '-you').hidden = !local;
+    const installed = local ? Boolean(marker) : ready || Boolean(lockstep.remoteFingerprint);
+    write(role + '-install', !present ? 'Waiting to join' : installed ? 'Game installed' : local ? 'Game not installed' : 'Installation not confirmed');
+    write(role + '-ready', !present ? '—' : ready ? 'Ready' : 'Not ready');
   }
 
   function render() {
-    if (!room || !lockstep) return;
-    byId('rooms-start').hidden = room.seat !== 'owner';
-    byId('rooms-start').disabled = busy || !lockstep.canStart;
-    byId('rooms-ready').disabled = busy || ending || (room.seat === 'owner' ? room.room.ownerReady : room.room.guestReady);
-    byId('rooms-lobby-status').textContent = lockstep.mismatch ? 'Game files or runtime do not match.'
-      : !room.room.guestPresent ? 'Waiting for a guest.'
-      : room.state === 'failed' ? 'WebRTC setup failed. Leave and try a fresh room.'
-      : room.state !== 'connected' ? (room.room.allReady ? 'Connecting over WebRTC…' : 'Both players must mark ready.')
-      : lockstep.compatible ? 'Connected. Game files match.' : 'Checking game compatibility…';
-  }
-
-  async function withAction(action) {
-    if (busy) return;
-    busy = true;
-    mode.disabled = true;
-    for (const id of ['rooms-create', 'rooms-join', 'rooms-ready', 'rooms-start']) byId(id).disabled = true;
-    byId('rooms-message').textContent = '';
-    byId('rooms-lobby-error').textContent = '';
-    try { await action(); }
-    catch (error) {
-      const message = error instanceof RoomsError || error instanceof FederationError
-        ? errorMessages[error.code] ?? 'Multiplayer could not complete the request.' : error.message;
-      byId(room ? 'rooms-lobby-error' : 'rooms-message').textContent = message;
-    } finally {
-      busy = false;
-      mode.disabled = false;
-      byId('rooms-create').disabled = false;
-      byId('rooms-join').disabled = false;
-      render();
+    renderInstall();
+    if (!room || ending) return;
+    const { guestPresent, ownerReady, guestReady, allReady } = room.room;
+    const host = room.seat === 'owner';
+    if (view === 'create') {
+      const expiry = invitation?.expiresAtMs;
+      const expired = Boolean(expiry && expiry <= Date.now());
+      write('create-status', room.state === 'closed' ? 'Match closed' : 'Waiting for Friend');
+      write('invite-expiry', expiry ? (expired ? 'Joining code expired.' : 'Joining code expires at ' + new Date(expiry).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.') : '');
+      byId('renew-invite').hidden = !expired;
+      if (guestPresent) navigate('lobby');
     }
+    renderSeat('host', host, true, ownerReady);
+    renderSeat('guest', !host, guestPresent, guestReady);
+    const connected = room.state === 'connected';
+    write('lobby-connection', connected ? path ?? 'Connected' : room.state === 'failed' ? 'Connection failed' : guestPresent ? 'Connecting…' : 'Waiting for friend');
+    write('lobby-latency', ping === undefined ? '—' : ping + ' ms');
+    write('lobby-compatibility', lockstep.mismatch ? 'Files or runtime differ' : lockstep.compatible ? 'Files and runtime match' : 'Pending');
+    write('rooms-lobby-status', lockstep.mismatch ? 'Import matching game files before starting a new match.'
+      : !marker ? 'Install the game to get ready.'
+      : room.state === 'failed' ? 'Could not connect. Leave and try a fresh match.'
+      : lockstep.canStart ? 'Both players are ready. Start when you’re set.'
+      : allReady && lockstep.compatible ? 'Both players are ready.'
+      : allReady ? 'Checking game compatibility…' : 'Both players must get ready.');
+    byId('rooms-start').hidden = !host;
+    byId('rooms-start').disabled = busy || !lockstep.canStart;
+    byId('rooms-ready').disabled = busy || importing || !marker || (host ? ownerReady : guestReady);
+    byId('rooms-leave').disabled = importing;
   }
 
   async function leave(message) {
@@ -105,7 +210,7 @@ export async function mountRooms({ startGame, gameDir, show }) {
     lockstep.dispose();
     clearInterval(timer);
     byId('rooms-end').hidden = true;
-    if (playing) byId('netstatus').textContent = message;
+    if (playing) write('netstatus', message);
     let timeout;
     try {
       await Promise.race([active.leave(), new Promise(resolve => { timeout = setTimeout(resolve, 1200); })]);
@@ -119,93 +224,270 @@ export async function mountRooms({ startGame, gameDir, show }) {
       location.reload();
       return;
     }
-    room = undefined;
-    lockstep = undefined;
+    room = lockstep = invitation = undefined;
+    showInvitation();
     ending = false;
-    show('online');
-    byId('rooms-message').textContent = message;
+    if (owner) {
+      write('rooms-notice', message);
+      navigate('home');
+    } else {
+      openJoin('rooms');
+      write('rooms-message', message);
+    }
   }
 
-  function enter(session, fingerprint, invitation, useFederation = false) {
+  function enter(session, invite) {
     room = session;
-    ping = undefined;
-    path = undefined;
-    const inviteField = byId('rooms-invite');
-    inviteField.closest('label').hidden = !invitation;
-    byId('rooms-invite-label').textContent = useFederation ? 'Smart Room Code' : 'Guest invite link';
-    if (invitation) {
-      if (useFederation) inviteField.value = invitation.code;
-      else {
-        const link = new URL(location.href);
-        link.hash = new URLSearchParams({ invite: invitation.code });
-        inviteField.value = link.href;
-      }
-    } else inviteField.value = '';
-
-    lockstep = new LockstepSession(session, fingerprint, {
+    invitation = invite;
+    ping = path = undefined;
+    nextSample = 0;
+    write('lobby-mode', modes[mode].name);
+    write('rooms-lobby-error', '');
+    write('install-feedback', '');
+    lockstep = new LockstepSession(session, undefined, {
       start: match => {
         playing = true;
         byId('rooms-end').hidden = false;
-        startGame(match).catch(() => lockstep?.terminate('Could not start the local game.'));
+        startGame(match).catch(error => lockstep?.terminate('Could not start the local game. ' + error.message));
       },
       end: message => { void leave(message); },
       change: render,
     });
-    const sample = async () => {
-      if (session !== room || session.state !== 'connected') return;
+    const tick = async () => {
+      render();
+      if (session !== room || session.state !== 'connected' || Date.now() < nextSample) return;
+      nextSample = Date.now() + 3500;
       try {
         const [trip, ice] = await Promise.all([session.ping(2500), session.getIcePath()]);
         if (session !== room || ending) return;
         ping = Math.round(trip);
-        path = ice && (ice.localCandidateType === 'relay' || ice.remoteCandidateType === 'relay' ? 'TURN relay' : 'Direct WebRTC');
+        path = ice && (ice.localCandidateType === 'relay' || ice.remoteCandidateType === 'relay' ? 'TURN relay' : 'Direct P2P');
+        lastConnection = modes[mode].name + ' · ' + (path ?? 'Connected') + ' · ' + ping + ' ms';
+        render();
       } catch { /* The session state controls recovery. */ }
     };
-    timer = setInterval(() => void sample(), 3500);
-    show('lobby');
+    timer = setInterval(() => void tick(), 1000);
+    showInvitation();
+    navigate(invitation ? 'create' : 'lobby');
     render();
   }
 
-  const fingerprint = async () => {
-    byId('rooms-message').textContent = 'Checking the installed game files…';
-    return buildFingerprint(await gameDir(false));
+  async function createMatch(selected) {
+    if (!owner || room || !clients[selected] || busy) return;
+    mode = selected;
+    write('create-mode', modes[mode].name);
+    write('create-instruction', modes[mode].create);
+    showInvitation();
+    write('create-status', 'Creating match…');
+    navigate('create');
+    await withAction('create-error', async () => {
+      try {
+        const result = await clients[mode].createRoom();
+        enter(result.session, result.invitation);
+      } catch (error) {
+        write('create-status', 'Match could not be created.');
+        if (error.code === 'unauthorized') await ownerActive();
+        throw error;
+      }
+    });
+  }
+
+  const reportInstall = (message, fraction) => {
+    write('install-feedback', message);
+    byId('progress').hidden = fraction === undefined;
+    if (fraction !== undefined) byId('progress').value = fraction;
   };
-  byId('rooms-host-form').onsubmit = event => {
+
+  async function installFiles(operation) {
+    if ((!owner && !room) || busy || importing || ending) return;
+    importing = true;
+    applyBusy();
+    try {
+      if (owner && !room && !await ownerActive()) return;
+      await operation(reportInstall);
+      reportInstall('Game installation complete.');
+    } catch (error) {
+      reportInstall(messageFor(error));
+    } finally {
+      try { marker = await readInstallation(); }
+      catch (error) { marker = null; reportInstall(messageFor(error)); }
+      importing = false;
+      applyBusy();
+    }
+  }
+
+  byId('show-passphrase').onclick = () => {
+    const revealed = passphrase.type === 'text';
+    passphrase.type = revealed ? 'password' : 'text';
+    byId('show-passphrase').textContent = revealed ? 'Show' : 'Hide';
+    byId('show-passphrase').setAttribute('aria-pressed', String(!revealed));
+  };
+  byId('owner-form').onsubmit = event => {
     event.preventDefault();
-    void withAction(async () => {
-      const input = byId('rooms-passphrase');
-      const useFederation = federated();
-      const sdk = useFederation ? federation : rooms;
-      const secret = input.value;
-      input.value = '';
-      const files = await fingerprint();
-      await sdk.login(secret);
-      const { session, invitation } = await sdk.createRoom();
-      enter(session, files, invitation, useFederation);
+    void withAction('auth-message', async () => {
+      const secret = passphrase.value;
+      passphrase.value = '';
+      passphrase.type = 'password';
+      byId('show-passphrase').textContent = 'Show';
+      byId('show-passphrase').setAttribute('aria-pressed', 'false');
+      await rooms.login(secret);
+      try {
+        if (federation) await federation.login(secret);
+      } catch (error) {
+        await rooms.logout().catch(() => {});
+        throw error;
+      }
+      owner = true;
+      try { marker = await readInstallation(); }
+      catch (error) { reportInstall(messageFor(error)); }
+      navigate('home');
     });
   };
+  byId('logout').onclick = () => void withAction('rooms-notice', async () => {
+    if (!owner || room) return;
+    const results = await Promise.allSettled([rooms.logout(), ...(federation ? [federation.logout()] : [])]);
+    owner = false;
+    marker = null;
+    passphrase.value = '';
+    write('auth-message', results.some(result => result.status === 'rejected') ? 'Could not confirm logout. Unlock again to retry.' : '');
+    write('rooms-notice', '');
+    navigate('auth');
+  });
+  byId('guest-join').onclick = () => openJoin('rooms');
+  byId('join-back').onclick = () => navigate(owner ? 'online' : 'auth');
+  for (const button of document.querySelectorAll('[data-go]')) button.onclick = () => {
+    if (owner && !room && !busy && !importing) {
+      write('install-feedback', '');
+      navigate(button.dataset.go);
+    }
+  };
+  for (const button of document.querySelectorAll('[data-create]')) button.onclick = () => void createMatch(button.dataset.create);
+  for (const button of document.querySelectorAll('[data-join]')) button.onclick = () => openJoin(button.dataset.join);
+  byId('manage-files').onclick = () => {
+    if (!owner || room) return;
+    navigate('settings');
+    byId('manage-title').focus();
+  };
+  byId('loading-back').onclick = () => location.reload();
+  byId('play').onclick = () => void withAction('rooms-notice', async () => {
+    if (!await ownerActive() || !await readInstallation()) return;
+    await checkBrowser();
+    await startGame();
+  });
   byId('rooms-join-form').onsubmit = event => {
     event.preventDefault();
-    void withAction(async () => {
+    void withAction('rooms-message', async () => {
+      if (room || (mode === 'federation' && !await ownerActive())) return;
       const input = byId('rooms-code');
-      const useFederation = federated();
-      const sdk = useFederation ? federation : rooms;
-      const code = useFederation ? input.value.trim() : invitationCode(input.value);
-      if (!code) throw new Error(useFederation ? 'Enter a Smart Room Code.' : 'Enter a Rooms invite for this site.');
-      const secret = guestPassphrase.value;
-      guestPassphrase.value = '';
-      const files = await fingerprint();
-      if (useFederation) await sdk.login(secret);
-      const { session } = await sdk.joinRoom(code);
-      input.value = '';
-      enter(session, files, undefined, useFederation);
+      const code = mode === 'rooms' ? invitationCode(input.value) : input.value.trim();
+      if (!code) throw new Error('Enter a joining code or an invitation for this website.');
+      const { session, access } = await clients[mode].joinRoom(code);
+      try {
+        if (mode === 'rooms') {
+          const granted = await fetch('/api/guest-access', { method: 'POST', headers: {
+            Authorization: 'Bearer ' + access.token, 'X-Backyard-Match': access.roomId,
+          } });
+          if (!granted.ok) throw new Error('Match access expired. Ask your friend for a new joining code.');
+        }
+        try { marker = await readInstallation(); }
+        catch (error) { reportInstall(messageFor(error)); }
+        input.value = '';
+        enter(session);
+      } catch (error) {
+        await session.leave().catch(() => {});
+        session.disconnect();
+        throw error;
+      }
     });
   };
-  byId('rooms-ready').onclick = () => void withAction(() => room.setReady(true));
+  byId('paste-code').onclick = async () => {
+    try {
+      byId('rooms-code').value = await navigator.clipboard.readText();
+      byId('rooms-code').focus();
+    } catch { write('rooms-message', 'Paste the code directly into the joining code field.'); }
+  };
+  for (const [id, field, value] of [
+    ['copy-website', 'website-url', () => location.origin],
+    ['copy-code', 'rooms-invite', () => invitation?.code],
+    ['copy-invite', 'rooms-invite', () => invitation && new URL('/#' + new URLSearchParams({ invite: invitation.code }), location.origin).href],
+  ]) {
+    const button = byId(id);
+    const label = button.textContent;
+    button.onclick = async () => {
+      try {
+        const text = value();
+        if (!text) return;
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied!';
+        write('copy-status', 'Copied!');
+        setTimeout(() => { button.textContent = label; }, 1600);
+      } catch {
+        byId(field).select();
+        write('create-error', 'Clipboard access is unavailable. Copy the joining details manually.');
+      }
+    };
+  }
+  byId('renew-invite').onclick = () => void withAction('create-error', async () => {
+    if (!room || room.seat !== 'owner') return;
+    const updated = await clients[mode].renewInvitation(room.room.roomId);
+    if (!room || ending) return;
+    invitation = updated;
+    showInvitation();
+  });
+  byId('cancel-match').onclick = () => room ? void leave('Match cancelled.') : navigate('online');
+  byId('rooms-ready').onclick = () => void withAction('rooms-lobby-error', async () => {
+    const active = room;
+    if (!await readInstallation()) throw new Error('Choose a compatible game folder first.');
+    await checkBrowser();
+    write('rooms-lobby-status', 'Checking your installed game files…');
+    const fingerprint = await buildFingerprint(await gameDir(false));
+    if (active !== room || ending) return;
+    lockstep.setFingerprint(fingerprint);
+    await active.setReady(true);
+  });
   byId('rooms-start').onclick = () => {
     const minimumAllowance = Math.max(0, ping ?? 0) / 2 + 3;
-    lockstep.start(Math.max(6, Math.min(30, Math.ceil(minimumAllowance / (1000 / 60)) + 2)));
+    lockstep?.start(Math.max(6, Math.min(30, Math.ceil(minimumAllowance / (1000 / 60)) + 2)));
   };
-  byId('rooms-leave').onclick = () => void leave('Left the room.');
+  byId('rooms-leave').onclick = () => void leave('Left the match.');
   byId('rooms-end').onclick = () => lockstep?.terminate('Match ended.');
-  return { consumeInvite, describePath: () => `${path ?? 'WebRTC'}${ping === undefined ? '' : ` ${ping} ms`}` };
+  byId('pick').onclick = byId('reinstall').onclick = () => folder.click();
+  byId('download-game').onclick = () => {
+    if (downloadGame) void installFiles(downloadGame);
+    else reportInstall('Automatic downloads aren’t available yet. Choose a folder to install the game.');
+  };
+  folder.onchange = () => {
+    const files = [...folder.files];
+    folder.value = '';
+    if (files.length) void installFiles(report => importGame(files, report));
+  };
+  byId('remove-game').onclick = () => {
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+  };
+  dialog.onclose = () => {
+    if (dialog.returnValue !== 'remove' || !owner || room || importing) return;
+    void withAction('install-feedback', async () => {
+      if (!await ownerActive()) return;
+      await removeGame();
+      marker = null;
+      reportInstall('Game files removed.');
+    });
+  };
+  window.addEventListener('hashchange', consumeInvite);
+  window.addEventListener('pagehide', () => {
+    lockstep?.dispose();
+    room?.disconnect();
+    clearInterval(timer);
+  });
+
+  if (owner) {
+    try { marker = await readInstallation(); }
+    catch (error) { reportInstall(messageFor(error)); }
+  }
+  if (notice) write(owner ? 'rooms-notice' : 'auth-message', notice);
+  if (!ownerEnabled) write('auth-message', 'This website needs an owner passphrase configured before you can play.');
+  if (!consumeInvite()) navigate(owner ? 'home' : 'auth');
+  applyBusy();
+  return { describePath: () => (path ?? 'Connecting') + (ping === undefined ? '' : ' ' + ping + ' ms') };
 }

@@ -18,7 +18,7 @@ function fixture(t) {
     sent: [],
     onMessage(listener) { this.message = listener; return () => {}; },
     onStateChange(listener) { this.changed = listener; return () => {}; },
-    onRoomChange() { return () => {}; },
+    onRoomChange(listener) { this.roomChanged = listener; return () => {}; },
   });
   const owner = make('owner');
   const guest = make('guest');
@@ -26,7 +26,7 @@ function fixture(t) {
   guest.other = owner;
   const outcomes = { started: [], ended: [] };
   function mount(session, id = fingerprint) {
-    const client = new LockstepSession(session, id, {
+    const client = new LockstepSession(session, id ?? undefined, {
       start: match => outcomes.started.push(match),
       end: message => outcomes.ended.push(message),
       change: () => {},
@@ -84,6 +84,42 @@ test('incompatible files block match start', async t => {
   assert(first.mismatch && second.mismatch);
   first.start(6);
   assert.deepEqual(outcomes.started, []);
+});
+
+test('an invited player can receive compatibility before installing files', async t => {
+  const { owner, guest, mount, outcomes, settle } = fixture(t);
+  const first = mount(owner);
+  const second = mount(guest, null);
+  first.pump();
+  await settle();
+  assert.equal(second.remoteFingerprint, fingerprint);
+  assert.equal(second.mismatch, false);
+  assert.equal(first.canStart, false);
+  first.start(6);
+  assert.deepEqual(outcomes.started, []);
+  second.setFingerprint(fingerprint);
+  second.pump();
+  await settle();
+  assert.equal(first.canStart, true);
+  assert.equal(second.compatible, true);
+});
+
+test('the guest waits for its readiness snapshot before acknowledging start', async t => {
+  const { owner, guest, mount, outcomes, settle } = fixture(t);
+  const first = mount(owner);
+  const second = mount(guest);
+  first.pump();
+  second.pump();
+  await settle();
+  guest.room.allReady = false;
+  first.start(6);
+  await settle();
+  assert.deepEqual(outcomes.started, []);
+  assert.deepEqual(outcomes.ended, []);
+  guest.room.allReady = true;
+  guest.roomChanged(guest.room);
+  await settle();
+  assert.equal(outcomes.started.length, 2);
 });
 
 test('a popped frame survives SDK backpressure and connection loss ends the match', async t => {

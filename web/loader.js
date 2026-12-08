@@ -10,10 +10,13 @@ const params = new URLSearchParams(location.search);
 const TOUCH = document.documentElement.classList.contains('touch');   // on-screen controls (index.html decides)
 const OPFS_DIR = 'rcgame';
 const MARKER = '.installed.json';   // { version } once every file is copied
-const status = (t) => { $('status').textContent = t; };
-// the launcher's screens (index.html): loading, home, online, lobby
-const show = (view) => { for (const v of document.querySelectorAll('#panel .view')) v.classList.toggle('hidden', v.id !== 'view-' + view); };
-const fail = (e) => { bootDone(); status('Error: ' + e.message); $('panel').classList.remove('hidden'); show('loading'); };
+const show = view => {
+  for (const screen of document.querySelectorAll('#panel .view')) screen.classList.toggle('hidden', screen.id !== 'view-' + view);
+  window.scrollTo(0, 0);
+  const heading = $('view-' + view).querySelector('h1');
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+};
 const mb = (n) => (n / 1e6).toFixed(0);
 
 // ------------------------------------------------------------------ game files in OPFS
@@ -23,11 +26,23 @@ async function gameDir(create) {
   return root.getDirectoryHandle(OPFS_DIR, { create });
 }
 
-async function readMarker() {
+async function readInstallation() {
+  if (!navigator.storage?.getDirectory) throw new Error('This browser cannot store the game files.');
   try {
-    const f = await (await (await gameDir(false)).getFileHandle(MARKER)).getFile();
-    return JSON.parse(await f.text());
-  } catch { return null; }
+    const dir = await gameDir(false);
+    const marker = JSON.parse(await (await (await dir.getFileHandle(MARKER)).getFile()).text());
+    if (!marker?.version) return null;
+    const data = await dir.getDirectoryHandle('Data');
+    if (!(await (await data.getFileHandle('data.gob')).getFile()).size) return null;
+    await dir.getDirectoryHandle('Audio');
+    for await (const [name, entry] of dir.entries()) {
+      if (entry.kind === 'file' && name.toLowerCase().endsWith('.exe') && (await entry.getFile()).size) return marker;
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof SyntaxError || error.name === 'NotFoundError' || error.name === 'TypeMismatchError') return null;
+    throw error;
+  }
 }
 
 async function writeMarker(version) {
@@ -43,31 +58,37 @@ async function fileHandle(dir, relPath, create) {
   return dir.getFileHandle(parts[parts.length - 1], { create });
 }
 
-async function importFromPicker(fileList) {
+async function removeGame() {
+  const root = await navigator.storage.getDirectory();
+  try { await root.removeEntry(OPFS_DIR, { recursive: true }); }
+  catch (error) { if (error.name !== 'NotFoundError') throw error; }
+}
+
+async function importFromPicker(fileList, report) {
   // the whole folder, minus its own name: <picked>/a/b.dat -> a/b.dat
   const list = [...fileList].map((f) => ({ f, dest: f.webkitRelativePath.split('/').slice(1).join('/') }))
     .filter((e) => e.dest && e.dest !== MARKER);
-  if (!list.some((e) => e.dest.toLowerCase().endsWith('.exe'))) throw new Error('No .exe in that folder.');
-  const root = await navigator.storage.getDirectory();
-  try { await root.removeEntry(OPFS_DIR, { recursive: true }); } catch {}
+  if (!list.some(({ f, dest }) => f.size && !dest.includes('/') && dest.toLowerCase().endsWith('.exe')) ||
+      !list.some(({ f, dest }) => f.size && dest === 'Data/data.gob') || !list.some(({ dest }) => dest.startsWith('Audio/'))) {
+    throw new Error('Choose the Cricket 07 folder containing the game executable, Data/data.gob and Audio.');
+  }
+  await removeGame();
   await navigator.storage.persist?.();
   const dir = await gameDir(true);
   const total = list.reduce((s, e) => s + e.f.size, 0);
   let done = 0;
-  $('progress').classList.remove('hidden');
   for (const e of list) {
-    status(`Copying ${e.dest} (${mb(done)} / ${mb(total)} MB)`);
+    report(`Importing files · ${mb(done)} of ${mb(total)} MB`, done / total);
     const w = await (await fileHandle(dir, e.dest, true)).createWritable();
     await w.write(e.f);
     await w.close();
     done += e.f.size;
-    $('progress').value = done / total;
   }
   const sig = list.map((e) => `${e.dest}:${e.f.size}`).sort().join('\n');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sig));
   kickCollector('after import');
   await writeMarker([...new Uint8Array(digest)].slice(0, 6).map((b) => b.toString(16).padStart(2, '0')).join(''));
-  $('progress').classList.add('hidden');
+  report(`Importing files · ${mb(total)} of ${mb(total)} MB`, 1);
 }
 
 // ------------------------------------------------------------------ input
@@ -486,7 +507,7 @@ async function run(session) {
       location.replace(u);
     },
     preRun: [(m) => {
-      if (params.has('mute')) m.ENV.C07_NO_AUDIO = '1';
+      if (params.has('mute') || $('settings-mute').checked) m.ENV.C07_NO_AUDIO = '1';
       if (params.has('log')) m.ENV.C07_LOG = '1';
       if (params.has('pads')) m.ENV.C07_PADS = params.get('pads');
       if (params.has('queue')) m.ENV.C07_QUEUE = params.get('queue');
@@ -537,125 +558,45 @@ async function run(session) {
   setInterval(() => kickCollector('periodic'), 90000);
 }
 
-// Every iOS browser is WebKit, so switching browsers can't help: WebGPU is on by default from iOS 26, and on
-// iOS 17-18 only behind a Safari feature flag, which doesn't reach Chrome and other apps (their WKWebView). The OS
-// version can't decide it: Safari 26 and Chrome freeze it in the user agent (iPhone OS 18_6).
-const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-function noWebGPUiOS() {
-  const ua = navigator.userAgent;
-  const other = /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge' : '';
-  const safari = !other && /Version\/[\d.]+ .*Safari\//.test(ua) && !/OPiOS|GSA\//.test(ua);
-  $('status').innerHTML = 'Cricket 07 needs <b>WebGPU</b>, which iPhone and iPad only support from <b>iOS 26</b>. ' +
-    'Here\'s what you can do:<ol class="options">' +
-    '<li><span><b>Update to iOS 26</b> in <b>Settings → General → Software Update</b>, then open the game again.</span></li>' +
-    '<li><span><b>Don\'t want to update?</b> Turn on <b>WebGPU</b> in <b>Settings → Apps → Safari → Advanced → Feature Flags</b> ' +
-      '(iOS 17: <b>Settings → Safari → Advanced → Feature Flags</b>), then ' +
-      (safari ? 'reload this page in Safari.' : `open the game in <b>Safari</b>, not ${other || 'this app'}: the setting only works in Safari.`) +
-      ' This early WebGPU may not run the game.</span></li></ol>' +
-    '<span class="small">Already on iOS 26? Lockdown Mode can switch WebGPU off.</span>';
-}
-
-// navigator.gpu with no adapter: usually hardware acceleration switched off (the browser then renders WebGL in
-// software, which names itself), else a blocklisted GPU or driver, Remote Desktop or a VM. Pages can't link to
-// chrome:// and friends, so the settings page is shown with a copy button.
-function softwareRendering() {
-  const gl = document.createElement('canvas').getContext('webgl');
-  if (!gl) return true;
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-}
-function noAdapter() {
-  const ua = navigator.userAgent;
-  const [name, page, where, label] = /Firefox\//.test(ua) ? ['Firefox', 'about:preferences', 'Settings → General → Performance',
-      'untick <b>Use recommended performance settings</b>, then tick <b>Use hardware acceleration when available</b>']
-    : /Edg\//.test(ua) ? ['Edge', 'edge://settings/system', 'Settings → System and performance', 'turn on <b>Use graphics acceleration when available</b>']
-    : /OPR\//.test(ua) ? ['Opera', 'opera://settings/system', 'Settings → Browser → System', 'turn on <b>Use hardware acceleration when available</b>']
-    : navigator.brave ? ['Brave', 'brave://settings/system', 'Settings → System', 'turn on <b>Use graphics acceleration when available</b>']
-    : /Chrome\//.test(ua) ? ['Chrome', 'chrome://settings/system', 'Settings → System', 'turn on <b>Use graphics acceleration when available</b>']
-    : [];
-  const off = softwareRendering();
-  const lead = off ? `Cricket 07 needs your graphics card, but <b>hardware acceleration is off</b> in ${name || 'this browser'}.`
-    : 'Cricket 07 needs WebGPU, and this browser found no graphics card it can use. Hardware acceleration may be off.';
-  const steps = name ? '<ol>' +
-      `<li><span>Open <b>${where}</b>, or paste this into the address bar: <code>${page}</code> ` +
-        '<button class="btn ghost copy" type="button">Copy</button></span></li>' +
-      `<li><span>${label[0].toUpperCase() + label.slice(1)}.</span></li>` +
-      `<li><span>${name === 'Firefox' ? '<b>Restart Firefox</b>' : `Click <b>Relaunch</b> (or restart ${name})`}, then open the game again.</span></li></ol>`
-    : ' Turn on hardware (graphics) acceleration in the browser settings and restart the browser.';
-  $('status').innerHTML = lead + steps + '<span class="small">' +
-    (name === 'Firefox' ? 'Firefox only enables WebGPU for some graphics cards and drivers; Chrome or Edge usually work. ' : '') +
-    (off ? '' : 'If it\'s already on, update your graphics driver. ') +
-    'Remote Desktop and virtual machines often have no graphics card for the browser.</span>';
-  const copy = $('status').querySelector('.copy');
-  if (copy) copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(page); copy.textContent = 'Copied'; } catch { copy.textContent = 'Select it'; }
-  };
-}
-
 let roomsUI;
-let mountingRooms;
+let graphicsReady = false;
 
-async function boot() {
-  if (!crossOriginIsolated) { status('This page needs cross-origin isolation (COOP and COEP headers).'); return; }
-  if (!navigator.gpu) {
-    if (IOS) noWebGPUiOS();
-    else status('This browser has no WebGPU. Use a current Chrome, Edge or Safari.');
-    return;
-  }
-  // navigator.gpu can exist with no usable adapter (GPU or driver blocklisted, hardware acceleration off,
-  // Remote Desktop / VM): say so instead of starting a game that can only show a black screen
+async function checkBrowser() {
+  if (!crossOriginIsolated) throw new Error('This site needs cross-origin isolation to run Cricket 07.');
+  if (!navigator.storage?.getDirectory) throw new Error('This browser cannot store the game files.');
+  if (graphicsReady) return;
+  if (!navigator.gpu) throw new Error('Cricket 07 needs WebGPU. Use a supported browser such as current Chrome, Edge, or Safari.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null) ||
     await navigator.gpu.requestAdapter().catch(() => null) ||
     await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }).catch(() => null);
-  if (!adapter) { noAdapter(); return; }
+  if (!adapter) throw new Error('No usable graphics adapter was found. Turn on graphics acceleration in your browser settings and restart it.');
   if (adapter.isFallbackAdapter || adapter.info?.isFallbackAdapter)
     console.warn('WebGPU: only a software (fallback) adapter is available; the game will be slow');
-  if (!navigator.storage?.getDirectory) { status('This browser has no Origin Private File System.'); return; }
-  const goOnline = async () => {
-    const { mountRooms } = await import('/rooms-ui.js');
-    mountingRooms ??= mountRooms({ startGame: run, gameDir, show }).catch(error => {
-      mountingRooms = undefined;
-      throw error;
-    });
-    roomsUI = await mountingRooms;
-    roomsUI.consumeInvite();
-    show('online');
-    if (!TOUCH) ($('rooms-code').value ? $('rooms-code') : $('rooms-passphrase')).focus();
-  };
-  const openRooms = () => { goOnline().catch(fail); };
-  const openInvite = () => {
-    const launcherVisible = !$('view-home').classList.contains('hidden') || !$('view-online').classList.contains('hidden');
-    if (launcherVisible && new URLSearchParams(location.hash.slice(1)).has('invite')) openRooms();
-  };
-  window.addEventListener('hashchange', openInvite);
-  const ready = () => {
-    show('home');
-    const notice = sessionStorage.getItem('backyard-cricket-room-notice');
-    $('rooms-notice').textContent = notice ?? '';
-    if (notice) sessionStorage.removeItem('backyard-cricket-room-notice');
-    openInvite();
-    if (params.has('autoplay')) $('play').click();
-  };
-  $('play').onclick = () => run().catch(fail);
-  $('go-online').onclick = openRooms;
-  for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => show(b.dataset.go);
-  $('folder').onchange = async (e) => {
-    $('pick').classList.add('hidden');
-    try { await importFromPicker(e.target.files); ready(); }
-    catch (err) { status(err.message); $('pick').classList.remove('hidden'); }
-  };
-  const showPicker = (msg) => {
-    status(msg);
-    $('pick').classList.remove('hidden');
-    $('help').classList.remove('hidden');
-  };
+  graphicsReady = true;
+}
 
-  $('reset').onclick = (e) => { e.preventDefault(); show('loading'); showPicker('Choose your Cricket 07 folder.'); };
-  if (!(await readMarker())) {
-    showPicker('Choose your Cricket 07 folder to start.');
-    return;
+async function boot() {
+  try {
+    const { mountRooms } = await import('/rooms-ui.js');
+    roomsUI = await mountRooms({
+      checkBrowser, gameDir, readInstallation, importGame: importFromPicker, removeGame, show,
+      startGame: async session => {
+        try { await run(session); }
+        catch (error) {
+          if (session) throw error;
+          bootDone();
+          document.documentElement.classList.remove('playing');
+          updateGate();
+          $('panel').classList.remove('hidden');
+          $('status').textContent = error.message || 'The runtime could not load.';
+          show('loading');
+        }
+      },
+    });
+    if (params.has('autoplay') && !$('view-home').classList.contains('hidden')) $('play').click();
+  } catch (error) {
+    $('auth-message').textContent = error.message;
   }
-  ready();
 }
 
 // Safari's page-thread garbage collector can stop firing after this process has written files into OPFS
@@ -714,6 +655,7 @@ function setupFullscreen() {
   if (!CAN_FULLSCREEN) { $('fs').classList.add('hidden'); return; }
   $('fs').onclick = toggle;
   const swallow = (e) => {
+    if (!document.documentElement.classList.contains('playing')) return;
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     if (!e.altKey) return;
     e.preventDefault();
@@ -769,9 +711,17 @@ function fullscreenTip() {
 function setupKbdHelp() {
   const off = () => { try { return localStorage.getItem('rc-kbd') === 'hide'; } catch { return false; } };
   const save = (v) => { try { localStorage.setItem('rc-kbd', v); } catch { /* storage blocked */ } };
-  const apply = () => document.body.classList.toggle('kbd-off', off());
+  const apply = () => {
+    document.body.classList.toggle('kbd-off', off());
+    $('settings-keys').checked = !off();
+  };
   $('kbd-close').onclick = () => { save('hide'); apply(); };
   $('kbd-show').onclick = () => { save('show'); apply(); };
+  $('settings-keys').onchange = event => { save(event.target.checked ? 'show' : 'hide'); apply(); };
+  try { $('settings-mute').checked = localStorage.getItem('rc-mute') === '1'; } catch { /* Preferences use optional storage. */ }
+  $('settings-mute').onchange = event => {
+    try { localStorage.setItem('rc-mute', event.target.checked ? '1' : '0'); } catch { /* Keep the current choice for this page. */ }
+  };
   apply();
 }
 
@@ -784,9 +734,8 @@ function setupKbdHelp() {
 //   - rotate: the game runs and the screen is upright (iOS can't lock it; Android locks landscape).
 // Embedded pages (?embed) are left alone: the framing site decides.
 function gateState() {
-  if (!TOUCH) return '';
+  if (!TOUCH || !document.documentElement.classList.contains('playing')) return '';
   if (!STANDALONE && !CAN_FULLSCREEN) return 'home';
-  if (!document.documentElement.classList.contains('playing')) return '';
   if (!STANDALONE && !fullscreenActive()) return 'fullscreen';
   if (matchMedia('(orientation: portrait)').matches) return 'rotate';
   return '';
@@ -834,7 +783,9 @@ function updateGate() {
 // iOS gives screen.width/height upright whatever the orientation.
 function setupScreen() {
   if (!TOUCH) return;
-  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault());
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => {
+    if (document.documentElement.classList.contains('playing')) e.preventDefault();
+  });
   if (!navigator.standalone) return;
   const fit = () => {
     const land = matchMedia('(orientation: landscape)').matches;
@@ -848,9 +799,9 @@ function setupScreen() {
 
 function setupGate() {
   if (!TOUCH) return;
-  // Play Solo and Play Multiplayer go fullscreen first: it needs their tap (capture phase: before their handlers)
+  // Fullscreen needs a tap on a gameplay action.
   $('panel').addEventListener('click', (e) => {
-    if (!e.target.closest('#play, #go-online') || STANDALONE || !CAN_FULLSCREEN || fullscreenActive()) return;
+    if (!e.target.closest('#play, #rooms-ready, #rooms-start') || STANDALONE || !CAN_FULLSCREEN || fullscreenActive()) return;
     enterFullscreen().catch(() => {});
   }, true);
   $('gate-btn').onclick = () => enterFullscreen().catch(() => {});

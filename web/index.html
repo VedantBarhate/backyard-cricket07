@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Backyard Cricket 07</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -190,8 +190,8 @@
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     box-shadow: 0 16px 40px rgba(0, 0, 0, .4); display: none; }
   @media (min-width: 1120px) {
-    body:not(.kbd-off) #stage:not(:fullscreen) ~ #kbd { display: block; }
-    body.kbd-off #stage:not(:fullscreen) ~ #kbd-show { display: grid; }
+    html.playing body:not(.kbd-off) #stage:not(:fullscreen) ~ #kbd { display: block; }
+    html.playing body.kbd-off #stage:not(:fullscreen) ~ #kbd-show { display: grid; }
   }
   #kbd .kbd-head { display: flex; justify-content: space-between; align-items: center;
     margin: -2px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
@@ -328,6 +328,7 @@
   #tmid button { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; }
   html.touch #fs { display: none; }   /* fullscreen is not optional on a phone (the gate below) */
 </style>
+<link rel="stylesheet" href="/launcher.css">
 
 <script>
   // Widescreen unless ?4x3: the stage is 16:9 and the game fills it (web/loader.js; online play stays 4:3).
@@ -402,89 +403,181 @@
            a phone shows it without scrolling, and on iOS before the download starts. -->
       <div id="install" class="hidden"></div>
 
-      <!-- loading: browser checks, the first-visit download, errors -->
-      <section id="view-loading" class="view">
-        <h1 class="brand">Cricket 07</h1>
-        <p id="status">Checking your browser…</p>
-        <progress id="progress" class="hidden" max="1" value="0"></progress>
-        <div>
-          <label id="pick" class="btn hidden" style="margin-top:16px">Choose game folder
-            <input id="folder" type="file" webkitdirectory multiple hidden>
-          </label>
+      <section id="view-auth" class="view auth-view">
+        <div class="auth-art" aria-hidden="true"></div>
+        <div class="auth-content">
+          <div class="wicket" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h1>Backyard <span>Cricket 07</span></h1>
+          <p class="tagline">Your private cricket experience.</p>
+          <form id="owner-form" class="stack">
+            <label for="owner-passphrase">Passphrase</label>
+            <div class="input-row">
+              <input id="owner-passphrase" type="password" autocomplete="current-password" required maxlength="1024">
+              <button class="text-button" id="show-passphrase" aria-pressed="false" type="button">Show</button>
+            </div>
+            <p id="auth-message" class="msg" role="status"></p>
+            <button id="unlock" class="btn" disabled>Unlock Backyard</button>
+          </form>
+          <button id="guest-join" class="btn ghost" type="button" disabled>Join a Friend’s Match</button>
         </div>
-        <p id="help" class="hidden small">Pick your Cricket 07 folder: the one that holds <b>Data</b>, <b>Audio</b> and the game's executable. It is copied
-          into this browser's private storage once and never leaves your computer.</p>
       </section>
 
-      <!-- home: solo or online -->
+      <header id="owner-nav" hidden>
+        <button type="button" class="wordmark text-button" data-go="home"><span class="wicket" aria-hidden="true"><i></i><i></i><i></i></span>Backyard Cricket <strong>07</strong></button>
+        <button type="button" id="logout" class="btn ghost">Logout</button>
+      </header>
+
       <section id="view-home" class="view hidden">
-        <h1 class="brand">Cricket 07</h1>
+        <div class="menu-banner"><h1>Your Backyard</h1></div>
         <p id="rooms-notice" role="status" class="msg"></p>
+        <div id="home-install"></div>
         <div class="choices">
-          <button id="play" class="choice">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14.5 3.5l6 6-9.5 9.5-3 .5-3.5-3.5.5-3z"/><path d="M4.5 19.5L3 21"/><circle cx="18.5" cy="18.5" r="2"/></svg>
-            <b>Play Solo</b>
-            <span>Offline, against the computer or with controllers on this device.</span>
+          <button id="play" class="choice" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 3.5l6 6-9.5 9.5-3 .5-3.5-3.5.5-3z"/><path d="M4.5 19.5L3 21"/><circle cx="18.5" cy="19.5" r="2"/></svg>
+            <b>Solo</b><span>Play against the computer or use controllers on this device.</span>
           </button>
-          <button id="go-online" class="choice">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2.5 19c.7-3 2.9-5 5.5-5s4.8 2 5.5 5"/><path d="M13.5 14.6c.8-.4 1.6-.6 2.5-.6 2.6 0 4.8 2 5.5 5"/></svg>
-            <b>Play Multiplayer</b>
-            <span>Online 1v1 with a friend, wherever they are.</span>
+          <button id="go-online" class="choice" type="button" data-go="online">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2.5 19c.7-3 2.9-5 5.5-5s4.8 2 5.5 5"/><path d="M13.5 14.6c.8-.4 1.6-.6 2.5-.6 2.6 0 4.8 2 5.5 5"/></svg>
+            <b>Multiplayer</b><span>Create or join a private match with a friend.</span>
           </button>
         </div>
-        <p class="small" style="margin-top:22px"><span class="kbd-hint">Use a controller, or the keyboard: arrows to move, S to select.</span><span class="touch-hint">On-screen controls appear once the game starts; a controller works too.</span><span class="fs-hint"><br>
-          Fullscreen: <kbd>Alt</kbd> + <kbd>Enter</kbd> (<kbd>⌥</kbd> + <kbd>Enter</kbd> on Mac) or the button in the corner.</span></p>
-        <p class="small"><a href="#" id="reset">Use a different game folder</a></p>
+        <div class="actions menu-links">
+          <button class="btn ghost" type="button" data-go="settings">Settings</button>
+          <button class="btn ghost" type="button" data-go="help">Help &amp; instructions</button>
+          <button class="btn ghost" type="button" id="manage-files">Manage Game Files</button>
+        </div>
       </section>
 
       <section id="view-online" class="view hidden">
-        <button class="back" data-go="home">← Back</button>
-        <h2 class="title">Play Multiplayer</h2>
-        <div class="stack" style="margin-top:16px">
-          <label class="field" id="multiplayer-mode-field" hidden>Multiplayer mode
-            <select id="multiplayer-mode">
-              <option value="rooms">Rooms · Same site</option>
-              <option value="federation">Federation · Separate sites</option>
-            </select>
-          </label>
-          <form id="rooms-host-form" class="card">
-            <h2 class="title">Host a game</h2>
-            <label class="field">Owner passphrase
-              <input id="rooms-passphrase" type="password" autocomplete="current-password" required>
-            </label>
-            <button id="rooms-create" class="btn">Create room</button>
-          </form>
-          <form id="rooms-join-form" class="card">
-            <h2 class="title">Join a game</h2>
-            <label class="field"><span id="rooms-code-label">Room invite</span>
-              <input id="rooms-code" type="text" autocomplete="off" required>
-            </label>
-            <label class="field" id="federation-guest-auth" hidden>Passphrase for this site
-              <input id="federation-guest-passphrase" type="password" autocomplete="current-password" disabled>
-            </label>
-            <button id="rooms-join" class="btn">Join</button>
-          </form>
-          <p id="rooms-message" role="status" class="msg"></p>
+        <button class="back" type="button" data-go="home">← Back</button>
+        <h1>Multiplayer</h1>
+        <div class="mode-grid">
+          <article class="match-card">
+            <div class="mode-symbol" aria-hidden="true">⌂</div>
+            <h2>Shared Backyard</h2><p class="mode-subtitle">One website. Two players.</p>
+            <p>Invite a friend to this website. They can join without their own website or your passphrase.</p>
+            <ol><li>Create a match.</li><li>Share this website and the joining code.</li><li>Have your friend join here, then both get ready.</li></ol>
+            <div class="actions"><button type="button" class="btn" data-create="rooms">Create Match</button><button type="button" class="btn ghost" data-join="rooms">Join Match</button></div>
+          </article>
+          <article class="match-card">
+            <div class="mode-symbol" aria-hidden="true">⌂ <span>↔</span> ⌂</div>
+            <h2>Connect Backyards</h2><p class="mode-subtitle">Two websites. One match.</p>
+            <p>Each player needs a compatible Backyard Cricket 07 site and can reuse the game installed there.</p>
+            <ol><li>Create a match on your site.</li><li>Share the joining code.</li><li>Have your friend join from their site, then both get ready.</li></ol>
+            <p id="connect-unavailable" class="muted" hidden>This site hasn’t enabled Connect Backyards.</p>
+            <div class="actions"><button type="button" class="btn" data-create="federation">Create Match</button><button type="button" class="btn ghost" data-join="federation">Join Match</button></div>
+          </article>
         </div>
       </section>
-      <section id="view-lobby" class="view hidden">
-        <h2 class="title">Room lobby</h2>
-        <div class="stack" style="margin-top:16px">
-          <label class="field" hidden><span id="rooms-invite-label">Guest invite link</span>
-            <input id="rooms-invite" type="text" readonly onfocus="this.select()">
-          </label>
-          <p id="rooms-lobby-status" role="status"></p>
-          <p id="rooms-lobby-error" role="status" class="msg"></p>
-          <div class="row">
-            <button id="rooms-ready" class="btn">Mark ready</button>
-            <button id="rooms-start" class="btn" disabled hidden>Start match</button>
-            <button id="rooms-leave" class="btn ghost">Leave room</button>
+
+      <section id="view-create" class="view narrow-view hidden">
+        <button class="back" type="button" data-go="online">← Back</button>
+        <h1 id="create-mode"></h1>
+        <p id="create-instruction" class="muted"></p>
+        <div class="match-card stack">
+          <div id="invitation-fields" class="stack" hidden>
+            <div id="share-website" class="stack">
+              <label class="field" for="website-url">Website URL</label>
+              <div class="input-row"><input id="website-url" readonly><button id="copy-website" class="btn ghost" type="button">Copy Website URL</button></div>
+            </div>
+            <label class="field" for="rooms-invite">Joining code</label>
+            <textarea id="rooms-invite" readonly rows="2" spellcheck="false"></textarea>
+            <div class="actions"><button id="copy-code" class="btn" type="button">Copy Code</button><button id="copy-invite" class="btn ghost" type="button">Copy Invitation</button></div>
           </div>
+          <div id="copy-status" class="sr-only" role="status"></div>
+          <p id="create-status" role="status"></p>
+          <p id="invite-expiry" class="muted"></p>
+          <button id="renew-invite" class="btn ghost" type="button" hidden>Generate New Code</button>
+          <p id="create-error" class="msg" role="alert"></p>
+          <button id="cancel-match" class="btn ghost" type="button">Cancel Match</button>
         </div>
       </section>
+
+      <section id="view-join" class="view narrow-view hidden">
+        <button id="join-back" class="back" type="button">← Back</button>
+        <h1 id="join-mode"></h1>
+        <p id="join-instruction" class="muted"></p>
+        <form id="rooms-join-form" class="match-card stack">
+          <label class="field" for="rooms-code">Joining code</label>
+          <textarea id="rooms-code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" required></textarea>
+          <div class="actions"><button id="rooms-join" class="btn">Join Match</button><button id="paste-code" class="btn ghost" type="button" hidden>Paste Code</button></div>
+          <p id="rooms-message" role="status" class="msg"></p>
+        </form>
+      </section>
+
+      <section id="view-lobby" class="view hidden">
+        <h1>Match lobby</h1>
+        <p id="lobby-mode" class="mode-subtitle"></p>
+        <div class="lobby-grid">
+          <article class="match-card seat"><h2>Host <span id="host-you" class="tag" hidden>You</span></h2><p id="host-install"></p><strong id="host-ready"></strong></article>
+          <article class="match-card seat"><h2>Guest <span id="guest-you" class="tag" hidden>You</span></h2><p id="guest-install"></p><strong id="guest-ready"></strong></article>
+        </div>
+        <div id="guest-install-slot"></div>
+        <div class="match-card lobby-details">
+          <dl><div><dt>Connection</dt><dd id="lobby-connection"></dd></div><div><dt>Latency</dt><dd id="lobby-latency">—</dd></div><div><dt>Game compatibility</dt><dd id="lobby-compatibility"></dd></div></dl>
+          <p id="rooms-lobby-status" role="status"></p>
+          <p id="rooms-lobby-error" role="alert" class="msg"></p>
+        </div>
+        <div class="actions">
+          <button id="rooms-ready" class="btn" type="button" disabled>Ready to Play</button>
+          <button id="rooms-start" class="btn" type="button" disabled hidden>Start Match</button>
+          <button id="rooms-leave" class="btn ghost" type="button">Leave Match</button>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view hidden">
+        <button class="back" type="button" data-go="home">← Back</button>
+        <h1>Settings</h1>
+        <div id="settings-install"></div>
+        <section class="match-card stack" aria-labelledby="manage-title">
+          <h2 id="manage-title" tabindex="-1">Manage Game Files</h2>
+          <div class="actions"><button id="reinstall" class="btn ghost" type="button">Reinstall Game</button><button id="remove-game" class="btn danger" type="button">Remove Game Files</button></div>
+        </section>
+        <section class="match-card stack" aria-labelledby="controls-title">
+          <h2 id="controls-title">Game and controls</h2>
+          <label class="setting"><input id="settings-mute" type="checkbox"> Mute game audio</label>
+          <label class="setting"><input id="settings-keys" type="checkbox"> Show keyboard controls beside the game</label>
+          <p class="muted">Team, controller and gameplay options are available in-game. Press Alt + Enter to toggle fullscreen.</p>
+        </section>
+        <details class="match-card"><summary>Connection diagnostics</summary><p id="diagnostics"></p></details>
+      </section>
+
+      <section id="view-help" class="view hidden">
+        <button class="back" type="button" data-go="home">← Back</button>
+        <h1>How to play</h1>
+        <div class="help-grid">
+          <article class="match-card"><h2>Install and play solo</h2><p>Choose an authorized Cricket 07 folder containing the game executable, Data and Audio. Files stay in this browser profile on this website. Once installed, select Solo and choose Play Now in-game.</p></article>
+          <article class="match-card"><h2>Play a friend</h2><p>Create a match in Multiplayer and share the joining code. A friend on the same site can use Join a Friend’s Match. Friends with their own site unlock it and use Connect Backyards. Both players choose Ready to Play and the host starts.</p></article>
+          <article class="match-card"><h2>Keyboard and controllers</h2><p>Use the arrows to move and aim, <kbd>S</kbd> to select, bat or bowl, <kbd>W</kbd> to go back and <kbd>Esc</kbd> to pause. You can also use a gamepad.</p></article>
+          <article class="match-card"><h2>If a match won’t connect</h2><p>Check that you’re on the right website and ask for a new code if it expired or was used. Both players need matching game files and runtime to stay in sync. If connection fails, leave and try a fresh match.</p></article>
+        </div>
+        <div class="match-card"><h2>Which mode should I choose?</h2><div class="table-scroll"><table>
+          <thead><tr><th scope="col">Feature</th><th scope="col">Shared Backyard</th><th scope="col">Connect Backyards</th></tr></thead>
+          <tbody><tr><th scope="row">Deployments required</th><td>One</td><td>Two</td></tr><tr><th scope="row">Website</th><td>Same website</td><td>Independent websites</td></tr><tr><th scope="row">What to share</th><td>Website and code</td><td>Code</td></tr><tr><th scope="row">Guest needs own site</th><td>No</td><td>Yes</td></tr><tr><th scope="row">Gameplay</th><td colspan="2">Same gameplay. Latency depends on the connection.</td></tr></tbody>
+        </table></div></div>
+      </section>
+
+      <section id="view-loading" class="view narrow-view hidden">
+        <button class="back" type="button" id="loading-back">← Back</button>
+        <h1>Game unavailable</h1>
+        <p id="status" role="alert"></p>
+      </section>
+
+      <div id="install-card" class="match-card install-card" hidden>
+        <div><h2 id="install-title"></h2><p id="install-summary" class="muted"></p></div>
+        <div id="install-actions" class="actions"><button id="download-game" type="button" class="btn">Download Game</button><button id="pick" type="button" class="btn ghost">Choose a folder</button></div>
+        <input id="folder" type="file" webkitdirectory multiple hidden>
+        <progress id="progress" max="1" value="0" aria-label="Game installation progress" hidden></progress>
+        <p id="install-feedback" class="muted" role="status"></p>
+      </div>
     </div>
+    <dialog id="remove-dialog" class="match-card" aria-labelledby="remove-title">
+      <form method="dialog" class="stack">
+        <h2 id="remove-title">Remove game files?</h2>
+        <p>This removes the installation stored by this website in this browser. You can choose a folder again to reinstall.</p>
+        <div class="actions"><button class="btn ghost" value="cancel" autofocus>Cancel</button><button class="btn danger" value="remove">Remove Game Files</button></div>
+      </form>
+    </dialog>
   </div>
   <aside id="kbd" aria-label="Keyboard controls">
     <div class="kbd-head"><b>Keyboard controls</b>
@@ -515,6 +608,6 @@
     </svg>
   </button>
 </main>
-<script src="loader.js"></script>
+<script type="module" src="/loader.js"></script>
 </body>
 </html>

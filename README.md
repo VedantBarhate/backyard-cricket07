@@ -2,7 +2,7 @@
 
 Phase 3 of the Backyard ecosystem adapts the [Cricket 07 browser port](https://github.com/Dhaiwat10/cricket07-browser) by Dhaiwat Pandya into an independent, self-hostable browser app for private two-player matches. **Stage 6 verified that both multiplayer modes stay in sync under controlled localhost jitter.**
 
-Backyard Cricket 07 offers two multiplayer modes in the same local app. **Rooms** lets a host invite a guest to the host's site, as in Backyard Football. **Federation** uses a Smart Room Code so each player can stay on their own site. Both use the same deterministic lockstep engine and transport adapter. [Backyard Connect](https://github.com/VedantBarhate/backyard-connect) · [Backyard Football](https://github.com/VedantBarhate/backyard-football)
+Backyard Cricket 07 offers two multiplayer modes. **Shared Backyard** uses Backyard Connect Rooms so a friend can join on the host's site without the owner passphrase. **Connect Backyards** uses Federation so each player can stay on their own authenticated site. Both use the same lobby, deterministic lockstep engine, and transport adapter. [Backyard Connect](https://github.com/VedantBarhate/backyard-connect) · [Backyard Football](https://github.com/VedantBarhate/backyard-football)
 
 ## Local workspace
 
@@ -16,12 +16,12 @@ The root repository ignores all three directories. Bring your own authorized gam
 
 ## Development
 
-The [project specification](cricket_context.md) governs development. Stage reports cover [runtime feasibility](docs/stages/stage-01-report.md), [localhost solo play](docs/stages/stage-02-report.md), [upstream netplay](docs/stages/stage-03-report.md), [Rooms](docs/stages/stage-04-report.md), [Federation](docs/stages/stage-05-report.md), and [hardening and measurements](docs/stages/stage-06-report.md).
+The [project specification](cricket_context.md) governs development. Stage reports cover [runtime feasibility](docs/stages/stage-01-report.md), [localhost solo play](docs/stages/stage-02-report.md), [upstream netplay](docs/stages/stage-03-report.md), [Rooms](docs/stages/stage-04-report.md), [Federation](docs/stages/stage-05-report.md), [hardening and measurements](docs/stages/stage-06-report.md), and the [Stage 6A launcher and match flows](docs/stages/stage-06a-report.md).
 
-For local development, use Node.js 24, pnpm 10.28.2, and Chrome. Install with `pnpm install --frozen-lockfile`, then run `pnpm dev` with the compatible local runtime in `Cricket07-Runtime/`. Set `BACKYARD_OWNER_PASSPHRASE` in `.env.local` to enable Rooms. Open the printed URL and choose the authorized game folder in the browser. The app needs WebGPU, WebAssembly threads with `SharedArrayBuffer`, cross-origin isolation, and OPFS storage. [Local setup and two-player test](docs/stages/stage-04-report.md#local-launch)
+For local development, use Node.js 24, pnpm 10.28.2, and Chrome. Install with `pnpm install --frozen-lockfile`, set `BACKYARD_OWNER_PASSPHRASE` in `.env.local`, and run `pnpm dev` with the compatible local runtime in `Cricket07-Runtime/`. Open the printed URL, select **Unlock Backyard**, and use **Choose a folder** to import authorized game files. The app needs WebGPU, WebAssembly threads with `SharedArrayBuffer`, cross-origin isolation, and OPFS storage. [Stage 6A smoke test](docs/stages/stage-06a-report.md#local-smoke-test)
 
-For Federation, run two local instances with separate ports and passphrases, and configure each in `BACKYARD_FEDERATION_PEER_ORIGINS` on the other. [Two-origin setup](docs/stages/stage-05-report.md#local-launch)
+For **Connect Backyards**, run two local instances with separate ports and passphrases, and configure each in `BACKYARD_FEDERATION_PEER_ORIGINS` on the other. Unlock each deployment and have the guest enter the joining code on their own site. [Two-origin server setup](docs/stages/stage-05-report.md#local-launch)
 
-Stage 6A covers UI improvements and owner-selected tweaks before deployment. Stage 7 will add manual ZIP import and optional **Download & Install** where distribution is authorized. [Roadmap](cricket_context.md#10-stage-wise-roadmap)
+The Stage 6A menu shows **Download Game** beside **Choose a folder** until the signer is available. Use **Choose a folder** today. After importing, launch **Solo** or open **Multiplayer**. Guests can join from the unlock screen and import files in their invited match. Stage 7 will enable optional downloads where distribution is authorized and add manual ZIP import. [Roadmap](cricket_context.md#10-stage-wise-roadmap)
 
 Each Cricket deployment will authorize the player and use a private, revocable deployment token to request a temporary URL from the separate `backyard-download-api` service. The browser will download directly from the private Tigris bucket and install the files in OPFS. Rooms and Federation will share the installer, and manual folder and ZIP import will work independently of the signing service. [Deferred Tigris design and signing API security](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris)

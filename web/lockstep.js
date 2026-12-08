@@ -28,7 +28,6 @@ export class LockstepSession {
   constructor(session, fingerprint, { start, end, change }) {
     this.session = session;
     this.slot = session.seat === 'owner' ? 0 : 1;
-    this.fingerprint = fingerprint;
     this.onStart = start;
     this.onEnd = end;
     this.onChange = change;
@@ -41,12 +40,12 @@ export class LockstepSession {
     this.disposed = false;
     this.wasConnected = session.state === 'connected';
     this.hadGuest = session.room.guestPresent;
-    this.queueControl({ type: 'hello', fingerprint });
+    if (fingerprint !== undefined) this.setFingerprint(fingerprint);
     this.unsubscribe = [
       session.onMessage((payload, delivery) => this.receive(payload, delivery)),
       session.onStateChange(state => {
         if (state === 'connected') this.wasConnected = true;
-        else if (this.wasConnected || this.match) {
+        else if (state === 'closed' || this.wasConnected || this.match) {
           this.terminate('Connection lost. Create a fresh match.');
           return;
         }
@@ -58,14 +57,21 @@ export class LockstepSession {
           this.terminate('The other player left. Create a fresh match.');
           return;
         }
+        this.acknowledgeStart();
         this.onChange();
       }),
     ];
     this.timer = setInterval(() => this.pump(), 8);
   }
 
-  get compatible() { return this.remoteFingerprint === this.fingerprint; }
-  get mismatch() { return this.remoteFingerprint !== undefined && !this.compatible; }
+  setFingerprint(fingerprint) {
+    if (this.disposed || this.fingerprint !== undefined) return;
+    this.fingerprint = fingerprint;
+    this.queueControl({ type: 'hello', fingerprint });
+  }
+
+  get compatible() { return this.fingerprint !== undefined && this.remoteFingerprint === this.fingerprint; }
+  get mismatch() { return this.fingerprint !== undefined && this.remoteFingerprint !== undefined && !this.compatible; }
   get canStart() {
     return this.slot === 0 && !this.disposed && !this.match && this.compatible
       && this.session.room.allReady && this.session.state === 'connected';
@@ -88,6 +94,13 @@ export class LockstepSession {
     this.booting = true;
     this.lastProgress = performance.now();
     this.onStart({ you: this.slot, players: 2, delay: this.match.delay, id: this.match.id, client: this });
+  }
+
+  acknowledgeStart() {
+    if (this.slot !== 1 || !this.match || this.startAcknowledged || !this.session.room.allReady) return;
+    this.startAcknowledged = true;
+    this.queueControl({ type: 'ack', match: this.match.id }, () => this.launch());
+    this.pump();
   }
 
   attach(engine) {
@@ -115,12 +128,12 @@ export class LockstepSession {
         this.onChange();
         break;
       case 'start':
-        if (this.slot !== 1 || !this.compatible || this.match || !this.session.room.allReady
+        if (this.slot !== 1 || !this.compatible || this.match
             || !matchId(packet.match) || !int(packet.delay, 2, 30)) return invalid();
         this.match = { id: packet.match, delay: packet.delay };
         this.lastProgress = performance.now();
-        this.queueControl({ type: 'ack', match: packet.match }, () => this.launch());
-        this.pump();
+        // The data channel can deliver START before the guest's next SDK readiness update.
+        this.acknowledgeStart();
         break;
       case 'ack':
         if (this.slot !== 0 || !this.match || packet.match !== this.match.id || this.booting) return invalid();

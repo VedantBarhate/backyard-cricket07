@@ -12,6 +12,7 @@ import { createFederationHandlers } from 'backyard-connect/federation/server';
 import { createRoomsHandler } from 'backyard-connect/rooms/server';
 import { build } from 'esbuild';
 import manifest from '../package.json' with { type: 'json' };
+import { createLocalAccess } from './access.mjs';
 
 const web = name => fileURLToPath(new URL(`../web/${name}`, import.meta.url));
 const runtime = resolve(process.env.BACKYARD_RUNTIME_DIR || 'Cricket07-Runtime');
@@ -27,7 +28,8 @@ for (const value of remoteOrigins) {
   }
 }
 const federationEnabled = Boolean(passphrase && remoteOrigins.length);
-const federationConfig = Buffer.from(JSON.stringify({ enabled: federationEnabled, trustedOrigins: federationEnabled ? remoteOrigins : [] }));
+const federationConfig = Buffer.from(JSON.stringify({ ownerEnabled: Boolean(passphrase), enabled: federationEnabled,
+  trustedOrigins: federationEnabled ? remoteOrigins : [] }));
 
 const wasmFiles = (await readdir(runtime, { withFileTypes: true }))
   .filter(entry => entry.isFile() && /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i.test(entry.name));
@@ -47,6 +49,8 @@ const { outputFiles } = await build({ entryPoints: [web('rooms-ui.js')], bundle:
 const javascript = 'text/javascript; charset=utf-8';
 const assets = new Map([
   ['/', [web('index.html'), 'text/html; charset=utf-8']],
+  ['/launcher.css', [web('launcher.css'), 'text/css; charset=utf-8']],
+  ['/pitch.jpg', [web('pitch.jpg'), 'image/jpeg']],
   ['/loader.js', [web('loader.js'), javascript]],
   ['/audio-worklet.js', [web('audio-worklet.js'), javascript]],
   ['/inter-latin.woff2', [web('inter-latin.woff2'), 'font/woff2']],
@@ -55,6 +59,7 @@ const assets = new Map([
   ['/build/cricket07.js', [glue, javascript]],
   ['/build/cricket07.wasm', [wasm, 'application/wasm']],
 ]);
+const protectedRuntime = new Set(['/runtime-id', '/build/cricket07.js', '/build/cricket07.wasm']);
 
 const roomsStore = passphrase ? createMemoryStore() : undefined;
 const federationStore = federationEnabled ? createMemoryStore() : undefined;
@@ -102,7 +107,7 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.writeHead(400).end();
       return;
     }
-    const routes = origins.get(origin);
+    const { routes, access } = origins.get(origin);
     if (routes.has(target.pathname)) {
       const handle = routes.get(target.pathname);
       if (handle) await handleApi(incoming, outgoing, origin, target.pathname, handle);
@@ -111,6 +116,10 @@ const server = createServer(async (incoming, outgoing) => {
     }
     if (incoming.method !== 'GET' && incoming.method !== 'HEAD') {
       outgoing.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    if (protectedRuntime.has(target.pathname) && !await access.canLoadRuntime(new Headers(incoming.headers))) {
+      outgoing.writeHead(401).end();
       return;
     }
     const body = target.pathname === '/rooms-ui.js' ? outputFiles[0].contents
@@ -147,9 +156,12 @@ server.listen(port, '127.0.0.1', () => {
       backend: federationBackend, store: federationStore, origin, rateLimitSubject,
       appId: 'backyard-cricket07', appVersion: manifest.version, allowedRemoteOrigins: remoteOrigins, allowLoopbackHttp: true,
     });
-    origins.set(origin, new Map([
-      ['/api/rooms', rooms], ['/api/federation', federation?.local], ['/api/federation/peer', federation?.remote],
-    ]));
+    const access = createLocalAccess({ origin, rooms, roomsBackend, federationBackend });
+    const routes = new Map([
+      ['/api/owner', access.ownerStatus], ['/api/guest-access', access.grantGuest],
+      ['/api/rooms', access.rooms], ['/api/federation', federation?.local], ['/api/federation/peer', federation?.remote],
+    ]);
+    origins.set(origin, { routes, access });
   }
   console.log(`http://127.0.0.1:${listenPort}/`);
 });

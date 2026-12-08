@@ -1,0 +1,123 @@
+:root {
+  --bg: #080d0a;
+  --surface: #132019;
+  --surface-hi: #1a2a21;
+  --fg: #eef5ee;
+  --muted: #aabbb1;
+  --line: #2a3b30;
+  --line-hi: #42584a;
+  --accent: #a7ec86;
+  --accent-strong: #90de73;
+  --accent-soft: #22392a;
+  --on-accent: #10210d;
+}
+
+html:not(.playing) main { justify-content: flex-start; padding: clamp(14px, 4vh, 44px) clamp(12px, 4vw, 56px) 12px; }
+html:not(.playing) #stage { width: min(100%, 1080px); aspect-ratio: auto; overflow: visible; border: 0; background: transparent; box-shadow: none; }
+html.touch:not(.playing), html.touch:not(.playing) body { overflow: visible; overscroll-behavior: auto; }
+html.touch:not(.playing) #stage { position: relative; inset: auto; height: auto; }
+html:not(.playing) #stage:fullscreen { box-sizing: border-box; overflow: auto; max-width: none; width: 100vw; min-height: 100vh; padding: 20px; }
+html:not(.playing) :is(#canvas, #fs, #kbd, #kbd-show) { display: none; }
+html:not(.playing) #panel { position: static; overflow: visible; display: block; padding: 0; background: none; }
+html:not(.playing) #panel:has(#view-auth:not(.hidden)) #install { display: none; }
+#panel .view { width: 100%; text-align: left; animation: none; }
+#panel .view > * { animation: none; }
+#panel .narrow-view { width: min(100%, 610px); margin-inline: auto; }
+#panel h1 { font-size: clamp(28px, 4vw, 46px); margin: 0 0 .35em; line-height: 1.04; letter-spacing: -.048em; }
+#panel h1:focus, #manage-title:focus { outline: none; }
+#panel h2 { font-size: 19px; line-height: 1.22; margin: 0; letter-spacing: -.025em; }
+#panel p { margin-block: 0; }
+#panel :is(p, ol) { overflow-wrap: anywhere; }
+#panel .msg:empty, #install-feedback:empty, #invite-expiry:empty { display: none; }
+#panel .msg { color: #ffc1b3; }
+#rooms-notice { margin-block: 14px !important; }
+.muted, .mode-grid ol, .match-card p { color: var(--muted); }
+.view .back { position: static; margin: 0 0 18px; color: var(--muted); }
+.view > .muted { margin-bottom: 20px !important; }
+
+.auth-view { display: grid; grid-template-columns: 1.12fr 1fr; min-height: min(640px, 83vh); margin-top: 3vh; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: #101b15; }
+.auth-art { background: linear-gradient(0deg, #09120acc, transparent 40%), url('/pitch.jpg') 54% 58% / cover no-repeat, #0c1611; }
+.auth-content { display: flex; flex-direction: column; justify-content: center; padding: clamp(28px, 5vw, 66px); }
+#panel .auth-content h1 { font-size: clamp(36px, 5vw, 58px); margin-block: 18px 10px; }
+.auth-content h1 span { display: block; color: var(--accent); }
+.auth-content .tagline { margin-bottom: 30px !important; font-size: 15px; }
+.auth-content form { gap: 9px; }
+.auth-content label { color: var(--muted); font-weight: 600; }
+.auth-content #unlock { margin-top: 8px; }
+.auth-content #guest-join { margin-top: 18px; }
+.wicket { display: inline-flex; height: 44px; width: 44px; gap: 3px; justify-content: center; align-items: center; flex-shrink: 0; padding: 8px; border: 1px solid #47654d; border-radius: 9px; background: #243a2a; color: var(--accent); }
+.wicket i { position: relative; height: 18px; width: 2px; border-radius: 1px; background: currentColor; }
+.wicket i:not(:last-child)::before { content: ""; position: absolute; top: 0; left: 0; height: 2px; width: 5px; background: currentColor; }
+.text-button { border: 0; background: transparent; color: var(--muted); padding: 4px; }
+.text-button:hover { color: var(--fg); }
+
+#owner-nav { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 14px; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wordmark { display: inline-flex; align-items: center; gap: .45em; color: var(--fg); font-weight: 700; text-align: left; }
+.wordmark .wicket { height: 34px; width: 34px; margin-right: 6px; }
+.wordmark strong { color: var(--accent); }
+.menu-banner { min-height: 165px; display: flex; align-items: flex-end; padding: clamp(20px, 5vw, 40px); border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(90deg, #0b170f 8%, #0b170f72 65%), url('/pitch.jpg') 50% 55% / cover no-repeat; }
+#panel .menu-banner h1 { margin: 0; }
+
+.match-card, #panel .choice { padding: clamp(16px, 3vw, 24px); border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+#panel .choice:hover:not(:disabled) { background: var(--surface-hi); border-color: var(--line-hi); }
+#panel .choice:disabled { opacity: .6; cursor: default; }
+.choices, .mode-grid, .lobby-grid, .help-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
+.mode-grid .match-card { display: flex; flex-direction: column; gap: 10px; }
+.mode-grid .actions { margin-top: auto; }
+.mode-symbol { width: fit-content; min-width: 38px; padding: 2px 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 21px; }
+.mode-symbol span { color: var(--muted); font-size: 16px; }
+.mode-subtitle { color: var(--accent) !important; font-weight: 600; }
+.actions { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
+.menu-links { padding-top: 3px; }
+.btn { min-height: 42px; text-align: center; }
+.btn.ghost { border-color: var(--line-hi); }
+.btn.danger { background: #512b24; color: #ffd9cd; }
+.btn.danger:hover { background: #6a352b; }
+.btn:disabled { cursor: default; opacity: .55; }
+.input-row { display: flex; min-width: 0; align-items: stretch; gap: 8px; }
+.input-row input { width: 100%; min-width: 0; }
+#panel label.field { display: block; font-weight: 600; }
+#panel textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 11px; background: var(--field); color: var(--fg); border: 1px solid var(--line-hi); border-radius: 8px; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+#panel textarea:focus-visible, #panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#view-create :is(#create-status, #invite-expiry) { font-variant-numeric: tabular-nums; }
+#view-lobby > .actions { margin-top: 17px; }
+.seat p, .help-grid h2 + p { margin-top: 8px !important; }
+.seat strong { display: block; margin-top: 7px; color: var(--accent); }
+.tag { border-color: var(--line-hi); margin-left: 4px; vertical-align: middle; }
+.lobby-details dl { margin: 0 0 10px; }
+.lobby-details dl div { display: flex; justify-content: space-between; gap: 12px; padding-block: 7px; border-bottom: 1px solid var(--line); }
+.lobby-details dt { color: var(--muted); }
+.lobby-details dd { margin: 0; text-align: right; }
+#rooms-lobby-status { color: var(--fg); }
+#rooms-lobby-error { margin-top: 5px !important; }
+.install-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 18px; margin-top: 16px; }
+.install-card p { padding-top: 4px; }
+.install-card progress, #install-feedback { grid-column: 1 / -1; }
+#install-feedback { color: var(--fg); }
+progress { margin: 2px 0 0; }
+#view-settings > .match-card { margin-top: 14px; }
+.setting { display: flex; align-items: center; gap: 8px; }
+.setting input { accent-color: var(--accent); width: 18px; height: 18px; }
+.table-scroll { overflow: auto; }
+.table-scroll table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+.table-scroll :is(th, td) { padding: 8px; text-align: left; border-bottom: 1px solid var(--line); }
+#remove-dialog { color: var(--fg); max-width: min(92vw, 470px); }
+#remove-dialog::backdrop { background: #000b; }
+#remove-dialog p { margin: 0; }
+.sr-only { width: 1px; height: 1px; position: absolute; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 710px) {
+  .auth-view { grid-template-columns: 1fr; min-height: 0; margin-top: 0; }
+  .auth-art { min-height: 166px; background-position: center 63%; }
+  .auth-content { padding: 20px 22px 26px; }
+  .auth-content .tagline { margin-bottom: 20px !important; }
+  .menu-banner { min-height: 124px; }
+  .mode-grid, .help-grid, .install-card { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .mode-grid .actions .btn { width: 100%; }
+  .choices, .lobby-grid { gap: 8px; }
+  #owner-nav { margin-bottom: 16px; }
+  #panel .choice svg { margin-bottom: 3px; }
+  #share-website .input-row { flex-wrap: wrap; }
+}
