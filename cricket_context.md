@@ -21,7 +21,7 @@ The same app offers **Shared Backyard** for host-site invites through Rooms and 
 | `backyard-connect` | Reusable two-peer communication framework (Core, Rooms, Federation) | Completed, per project owner |
 | `backyard-football` | Original lightweight football game using Rooms | Completed, per project owner |
 | `backyard-cricket07` | Adaptation of an existing Cricket 07 browser port using Rooms and Federation | Stage 6 verified both modes and local TURN. Stage 6A redesigns the launcher. |
-| `backyard-download-api` | Owner-operated Vercel service that signs approved archive downloads from private Tigris storage | Planned for Stage 7 |
+| `backyard-cricket07-download-api` | Private repository for the owner-operated Vercel service that signs approved archive downloads | Local scaffold in `backyard-download-api/`. Implementation and deployment are Stage 7 work. |
 
 References:
 
@@ -184,6 +184,8 @@ Use upstream Rooms/Federation examples and the Football integration as reference
 
 The final application should be forkable and importable into Vercel with documented build settings and environment variables. Each owner configures their own deployment, credentials, and optional relay. In Rooms, the guest joins on the host's site. In Federation, each player uses their own site. The app installs Backyard Connect as a pinned dependency.
 
+Keep the Cricket 07 GitHub repository public. Import it into a Vercel project separate from the private download API project. Each Vercel project builds from the root of its own GitHub repository and has its own dependencies and server-side environment settings. [Cricket 07 repository](https://github.com/VedantBarhate/backyard-cricket07)
+
 Do not treat the existing Lite files or downloaded runtime as public deployment inputs. Decide how to initialize the runtime lawfully before designing the final deploy button. Possible solutions include a runtime explicitly licensed for redistribution, or a supported local build/import workflow using users' own authorized game copies. Browser import of a runtime as well as data is an engineering proposal; worker URLs, CSP, cross-origin isolation, caching, memory and browser support need validation. If this cannot be made fork-and-deploy without an additional user build step, document the limitation transparently and seek owner approval. Do not claim a one-click playable deployment until tested.
 
 Vercel should serve only authorized app/runtime files and room APIs. Redis should store bounded room coordination and signaling state, never original game data, runtime binaries or per-frame gameplay inputs. Gameplay should use WebRTC DataChannels; TURN may relay packets as needed. Do not introduce HTTP gameplay relay as an automatic fallback. If no supported path connects, expose the failure and useful diagnostics.
@@ -212,7 +214,9 @@ Tigris supports large archives and programmatically issued pre-signed URLs throu
 
 #### Signing service and deployment
 
-Create `backyard-download-api` as a separate repository in Stage 7. The project owner maintains the service on their personal Vercel account and controls the Tigris bucket. The service authenticates approved Cricket deployments and issues temporary pre-signed GET URLs for approved archives. The proposed permanent endpoint is `https://backyard-download-api.vercel.app/api/download`. Confirm the actual URL after deployment.
+The private GitHub repository is `backyard-cricket07-download-api`. Keep its independent Git working copy in `backyard-cricket07/backyard-download-api/` for local development. The public Cricket repository ignores `/backyard-download-api/`. The API maintains its own Git history, README, ignore rules, environment template, dependency manifest and lockfile, and Vercel configuration. [Private download API repository](https://github.com/VedantBarhate/backyard-cricket07-download-api)
+
+The owner maintains the signer as a separate project on their Vercel account and controls the Tigris bucket. Import the private API repository into that project using its own repository root. Deploy the signer first with authorized test archives. Its endpoint authenticates approved Cricket deployments and returns temporary pre-signed GET URLs for approved archives. Set `DOWNLOAD_SIGNER_URL` to the deployed service's full `/api/download` endpoint once Vercel assigns the URL.
 
 The proposed layout has `api/download.ts`, modules under `src/` for auth, storage, rate limits, and configuration, plus `tests/`, `.env.example`, `.gitignore`, `package.json`, `vercel.json`, and `README.md`. Simplify the layout as appropriate. Use Tigris's `@tigrisdata/storage` SDK or an S3-compatible client. Verify the chosen client's signing interface and credential names before implementation.
 
@@ -250,7 +254,7 @@ In Stage 6A, the pending **Download Game** action appears beside the working **C
 - Confirm on-demand signing, initial one-hour expiry, and direct Tigris downloads from a deployed browser with CORS and COOP/COEP enabled. Exercise cancellation, retries, expired URLs, bad checksums, incompatible assets, unsafe archives, quota failures, and recovery after interrupted installs. Verify subsequent launches reuse OPFS and manual import works with the signer disabled.
 - Verify a fresh-fork Vercel setup, playable Rooms and Federation sessions after installation, and continued play with an existing installation during a signer outage. Check repositories, frontend bundles, caches, and logs for leaked secrets or signed URLs. Record actual Tigris and Vercel resource use before enabling distribution.
 
-Create, deploy, and test the signer and installer only in Stage 7. Continue the current plan with the authorized local game files and runtime. This feature requires no changes to Backyard Connect or repetition of completed stages.
+Implement and deploy the signer and installer in Stage 7. Continue using the authorized local game files and runtime in the meantime. Keep the integration independent of Backyard Connect.
 
 ### 8.5 Stage 6A launcher and match access
 
@@ -352,7 +356,14 @@ Advance one stage at a time. Each stage requires a short plan, owner approval be
 | 5 | Federation integration in the same app | Add the Smart Room Code flow. Verify two independent origins use their own room stores and game installations to play one match through Federation. Verify Rooms still works on one shared origin. Both paths operate independently of the original public netplay server. |
 | 6 | Hardening, compatibility and performance | Exercise both modes for input ordering, lag, disconnects, version mismatch, desync, direct and relay connectivity, resource usage, security, and browser compatibility. Record results and remaining live checks. |
 | 6A | Private launcher and match flow redesign | Verify the [launcher and match access](#85-stage-6a-launcher-and-match-access), authenticated solo play, passphrase-free invited guests, and both modes in the shared lobby. Document automated tests and screenshots. |
-| 7 | Deployment, authorized asset downloads, and release | Establish the lawful runtime strategy. Verify fresh-fork deployments, browser headers, manual folder and ZIP import, and cross-network play in both modes. Build and deploy the separate `backyard-download-api` service and verify both authorization checks, rate limits, and the shared [optional Tigris installer](#84-deferred-automatic-game-downloads-with-tigris). Enable archive distribution only with permission and release permitted files after owner approval. |
+| 7 | Deployment, authorized asset downloads, and release | Start with the private `backyard-cricket07-download-api` project and authorized test archives. Establish the lawful runtime strategy for the separate public Cricket Vercel project. Verify the manual-install baseline, integrate the [optional Tigris installer](#84-deferred-automatic-game-downloads-with-tigris), and test fresh-fork deployment and cross-network play. Enable archive distribution only with permission and release permitted files after owner approval. |
+
+#### Stage 7 sequence
+
+1. Define the signer contract and build and test the signer in its private repository. Deploy it as its own Vercel project when it is ready, with Tigris credentials stored exclusively in that project's server-side environment.
+2. In parallel, decide how fresh Cricket deployments will obtain a compatible, authorized runtime. Deploy the public Cricket app separately and verify owner and guest access, browser headers, manual folder and ZIP import, and both multiplayer modes across networks.
+3. Configure the Cricket backend with the deployed signer endpoint and a private, revocable deployment token. Test player authorization, signer authorization, rate limits, and the OPFS installation flow end to end.
+4. Verify a fresh fork, finish setup and release documentation, and enable automatic downloads only for authorized archives.
 
 ### 10.1 Stage 1 — original investigation instructions
 

@@ -5,6 +5,9 @@
 # Upstream reference checkout with its own Git history
 /cricket07-browser/
 
+# Independent private download API repository
+/backyard-download-api/
+
 # Private working inputs and generated game artifacts
 /.local/
 /local-assets/
