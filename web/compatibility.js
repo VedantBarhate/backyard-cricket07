@@ -23,10 +23,12 @@ async function fingerprintFiles(directory, prefix, manifest) {
   }
 }
 
-export async function buildFingerprint(directory) {
-  const response = await fetch('/runtime-id');
-  if (!response.ok) throw new Error('Could not identify the local runtime.');
-  const runtime = await response.text();
+export async function buildFingerprint(directory, runtime) {
+  if (!runtime) {
+    const response = await fetch('/runtime-id');
+    if (!response.ok) throw new Error('Could not identify the local runtime.');
+    runtime = await response.text();
+  }
   if (!/^[a-f0-9]{64}$/.test(runtime)) throw new Error('Invalid runtime fingerprint.');
   const manifest = [];
   await fingerprintFiles(directory, '', manifest);

@@ -5,11 +5,14 @@
 // Based on the MIT-licensed Cricket 07 browser port. See LICENSE.upstream.
 'use strict';
 
+import {
+  activeGameName, downloadGame, enableRuntimeWorker, gameDir, importFolder, importRuntime, importZip,
+  installedRuntime, lockInstalledFiles, readInstallation, removeGame, withInstalledFiles,
+} from '/installation.js';
+
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TOUCH = document.documentElement.classList.contains('touch');   // on-screen controls (index.html decides)
-const OPFS_DIR = 'rcgame';
-const MARKER = '.installed.json';   // { version } once every file is copied
 const show = view => {
   for (const screen of document.querySelectorAll('#panel .view')) screen.classList.toggle('hidden', screen.id !== 'view-' + view);
   window.scrollTo(0, 0);
@@ -17,79 +20,6 @@ const show = view => {
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
 };
-const mb = (n) => (n / 1e6).toFixed(0);
-
-// ------------------------------------------------------------------ game files in OPFS
-
-async function gameDir(create) {
-  const root = await navigator.storage.getDirectory();
-  return root.getDirectoryHandle(OPFS_DIR, { create });
-}
-
-async function readInstallation() {
-  if (!navigator.storage?.getDirectory) throw new Error('This browser cannot store the game files.');
-  try {
-    const dir = await gameDir(false);
-    const marker = JSON.parse(await (await (await dir.getFileHandle(MARKER)).getFile()).text());
-    if (!marker?.version) return null;
-    const data = await dir.getDirectoryHandle('Data');
-    if (!(await (await data.getFileHandle('data.gob')).getFile()).size) return null;
-    await dir.getDirectoryHandle('Audio');
-    for await (const [name, entry] of dir.entries()) {
-      if (entry.kind === 'file' && name.toLowerCase().endsWith('.exe') && (await entry.getFile()).size) return marker;
-    }
-    return null;
-  } catch (error) {
-    if (error instanceof SyntaxError || error.name === 'NotFoundError' || error.name === 'TypeMismatchError') return null;
-    throw error;
-  }
-}
-
-async function writeMarker(version) {
-  const fh = await (await gameDir(true)).getFileHandle(MARKER, { create: true });
-  const w = await fh.createWritable();
-  await w.write(JSON.stringify({ version, at: new Date().toISOString() }));
-  await w.close();
-}
-
-async function fileHandle(dir, relPath, create) {
-  const parts = relPath.split('/');
-  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create });
-  return dir.getFileHandle(parts[parts.length - 1], { create });
-}
-
-async function removeGame() {
-  const root = await navigator.storage.getDirectory();
-  try { await root.removeEntry(OPFS_DIR, { recursive: true }); }
-  catch (error) { if (error.name !== 'NotFoundError') throw error; }
-}
-
-async function importFromPicker(fileList, report) {
-  // the whole folder, minus its own name: <picked>/a/b.dat -> a/b.dat
-  const list = [...fileList].map((f) => ({ f, dest: f.webkitRelativePath.split('/').slice(1).join('/') }))
-    .filter((e) => e.dest && e.dest !== MARKER);
-  if (!list.some(({ f, dest }) => f.size && !dest.includes('/') && dest.toLowerCase().endsWith('.exe')) ||
-      !list.some(({ f, dest }) => f.size && dest === 'Data/data.gob') || !list.some(({ dest }) => dest.startsWith('Audio/'))) {
-    throw new Error('Choose the Cricket 07 folder containing the game executable, Data/data.gob and Audio.');
-  }
-  await removeGame();
-  await navigator.storage.persist?.();
-  const dir = await gameDir(true);
-  const total = list.reduce((s, e) => s + e.f.size, 0);
-  let done = 0;
-  for (const e of list) {
-    report(`Importing files · ${mb(done)} of ${mb(total)} MB`, done / total);
-    const w = await (await fileHandle(dir, e.dest, true)).createWritable();
-    await w.write(e.f);
-    await w.close();
-    done += e.f.size;
-  }
-  const sig = list.map((e) => `${e.dest}:${e.f.size}`).sort().join('\n');
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sig));
-  kickCollector('after import');
-  await writeMarker([...new Uint8Array(digest)].slice(0, 6).map((b) => b.toString(16).padStart(2, '0')).join(''));
-  report(`Importing files · ${mb(total)} of ${mb(total)} MB`, 1);
-}
 
 // ------------------------------------------------------------------ input
 
@@ -479,7 +409,10 @@ function bootDone() {
   $('boot').classList.add('hidden');
 }
 
-async function run(session) {
+async function run(session, runtimeVersion) {
+  if (runtimeVersion) await enableRuntimeWorker();
+  const runtimeQuery = runtimeVersion ? '?runtime=' + runtimeVersion : '';
+  const gameName = await activeGameName();
   bootStep('code');
   $('panel').classList.add('hidden');
   document.documentElement.classList.add('playing');   // index.html: the touch layout and controls
@@ -490,11 +423,15 @@ async function run(session) {
   if (session) await clearNetSaves(session);
   sizeCanvas();
   const script = document.createElement('script');
-  script.src = '/build/cricket07.js';
-  await new Promise((ok, fail) => { script.onload = ok; script.onerror = fail; document.head.appendChild(script); });
+  script.src = '/build/cricket07.js' + runtimeQuery;
+  await new Promise((ok, fail) => {
+    script.onload = ok;
+    script.onerror = () => fail(new Error('The browser runtime could not load. Unlock again or check the imported runtime.'));
+    document.head.appendChild(script);
+  });
   const M = await createC07({
-    locateFile: (name, directory) => name === 'cricket07.wasm' ? '/build/cricket07.wasm' : directory + name,
-    arguments: ['/opfs/' + OPFS_DIR],
+    locateFile: (name, directory) => name === 'cricket07.wasm' ? '/build/cricket07.wasm' + runtimeQuery : directory + name,
+    arguments: ['/opfs/' + gameName],
     print: (t) => console.log(t),
     printErr: (t) => console.log(t),
     // Quit in the game's main menu (or a fatal error) ends it: back to the launcher, without the options that
@@ -577,11 +514,16 @@ async function checkBrowser() {
 
 async function boot() {
   try {
+    const response = await fetch('/federation-config', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Could not load the Backyard configuration. Check the deployment settings and reload.');
+    const config = await response.json();
     const { mountRooms } = await import('/rooms-ui.js');
     roomsUI = await mountRooms({
-      checkBrowser, gameDir, readInstallation, importGame: importFromPicker, removeGame, show,
-      startGame: async session => {
-        try { await run(session); }
+      config, checkBrowser, gameDir, lockInstalledFiles, readInstallation, importGame: importFolder, importZip, removeGame, show,
+      downloadGame: config.downloadEnabled ? downloadGame : undefined,
+      runtime: config.browserRuntime ? { importFiles: importRuntime, version: installedRuntime } : undefined,
+      startGame: async (session, runtimeVersion) => {
+        try { await withInstalledFiles(() => run(session, runtimeVersion)); }
         catch (error) {
           if (session) throw error;
           bootDone();

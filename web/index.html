@@ -431,6 +431,7 @@
         <div class="menu-banner"><h1>Your Backyard</h1></div>
         <p id="rooms-notice" role="status" class="msg"></p>
         <div id="home-install"></div>
+        <div id="home-runtime"></div>
         <div class="choices">
           <button id="play" class="choice" type="button" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 3.5l6 6-9.5 9.5-3 .5-3.5-3.5.5-3z"/><path d="M4.5 19.5L3 21"/><circle cx="18.5" cy="19.5" r="2"/></svg>
@@ -513,6 +514,7 @@
           <article class="match-card seat"><h2>Guest <span id="guest-you" class="tag" hidden>You</span></h2><p id="guest-install"></p><strong id="guest-ready"></strong></article>
         </div>
         <div id="guest-install-slot"></div>
+        <div id="guest-runtime"></div>
         <div class="match-card lobby-details">
           <dl><div><dt>Connection</dt><dd id="lobby-connection"></dd></div><div><dt>Latency</dt><dd id="lobby-latency">—</dd></div><div><dt>Game compatibility</dt><dd id="lobby-compatibility"></dd></div></dl>
           <p id="rooms-lobby-status" role="status"></p>
@@ -529,9 +531,10 @@
         <button class="back" type="button" data-go="home">← Back</button>
         <h1>Settings</h1>
         <div id="settings-install"></div>
+        <div id="settings-runtime"></div>
         <section class="match-card stack" aria-labelledby="manage-title">
           <h2 id="manage-title" tabindex="-1">Manage Game Files</h2>
-          <div class="actions"><button id="reinstall" class="btn ghost" type="button">Reinstall Game</button><button id="remove-game" class="btn danger" type="button">Remove Game Files</button></div>
+          <div class="actions"><button id="reinstall" class="btn ghost" type="button">Reinstall Game</button><button id="reinstall-zip" class="btn ghost" type="button">Reinstall from ZIP</button><button id="remove-game" class="btn danger" type="button">Remove Game Files</button></div>
         </section>
         <section class="match-card stack" aria-labelledby="controls-title">
           <h2 id="controls-title">Game and controls</h2>
@@ -565,10 +568,17 @@
 
       <div id="install-card" class="match-card install-card" hidden>
         <div><h2 id="install-title"></h2><p id="install-summary" class="muted"></p></div>
-        <div id="install-actions" class="actions"><button id="download-game" type="button" class="btn">Download Game</button><button id="pick" type="button" class="btn ghost">Choose a folder</button></div>
+        <div id="install-actions" class="actions"><button id="download-game" type="button" class="btn">Download Game</button><button id="pick" type="button" class="btn ghost">Choose a folder</button><button id="pick-zip" type="button" class="btn ghost">Import ZIP</button></div>
         <input id="folder" type="file" webkitdirectory multiple hidden>
+        <input id="game-zip" type="file" accept=".zip,application/zip" hidden>
         <progress id="progress" max="1" value="0" aria-label="Game installation progress" hidden></progress>
+        <div class="actions" id="install-cancel" hidden><button class="btn ghost" id="cancel-install" type="button">Cancel installation</button></div>
         <p id="install-feedback" class="muted" role="status"></p>
+      </div>
+      <div id="runtime-card" class="match-card install-card" hidden>
+        <div><h2>Browser runtime</h2><p id="runtime-summary" class="muted" role="status">Choose the folder with your authorized cricket07.js and WASM files.</p></div>
+        <button id="pick-runtime" type="button" class="btn ghost">Choose runtime folder</button>
+        <input id="runtime-folder" type="file" webkitdirectory multiple hidden>
       </div>
     </div>
     <dialog id="remove-dialog" class="match-card" aria-labelledby="remove-title">

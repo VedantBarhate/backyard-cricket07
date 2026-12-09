@@ -14,12 +14,13 @@ async function check(operation) {
   }
 }
 
-export function createLocalAccess({ origin, rooms, roomsBackend, federationBackend }) {
-  const port = new URL(origin).port;
+export function createAccess({ origin, rooms, roomsBackend, federationBackend }) {
+  const { protocol, port } = new URL(origin);
+  const secure = protocol === 'https:';
   const sdkOwnerCookie = 'backyard-owner-local';
-  const ownerCookie = `${sdkOwnerCookie}-${port}`;
-  const federationCookie = `backyard-federation-owner-${port}`;
-  const guestCookie = `backyard-cricket-guest-${port}`;
+  const ownerCookie = secure ? '__Host-backyard-owner' : `${sdkOwnerCookie}-${port}`;
+  const federationCookie = secure ? '__Host-backyard-federation-owner' : `backyard-federation-owner-${port}`;
+  const guestCookie = secure ? '__Host-backyard-cricket-guest' : `backyard-cricket-guest-${port}`;
 
   async function owner(headers) {
     if (!roomsBackend) return false;
@@ -33,9 +34,15 @@ export function createLocalAccess({ origin, rooms, roomsBackend, federationBacke
     return session?.seat === 'guest' && session.guestOrigin === undefined ? session.room : null;
   }
 
+  async function authorized(headers) {
+    if (await owner(headers)) return true;
+    const [roomId, token] = readCookie(headers, guestCookie).split('.');
+    return Boolean(await guest(roomId, token));
+  }
+
   return {
     // Cookies are shared across ports by browsers. Give local deployments distinct cookie names at the HTTP boundary.
-    rooms: rooms && (async request => {
+    rooms: secure ? rooms : rooms && (async request => {
       request.headers.set('cookie', `${sdkOwnerCookie}=${readCookie(request.headers, ownerCookie)}`);
       const response = await rooms(request);
       const cookie = response.headers.get('set-cookie');
@@ -54,13 +61,13 @@ export function createLocalAccess({ origin, rooms, roomsBackend, federationBacke
       if (!room) return new Response(null, { status: 401 });
       const age = Math.max(0, Math.floor((room.expiresAtMs - Date.now()) / 1000));
       return new Response(null, { status: 204, headers: {
-        'Set-Cookie': `${guestCookie}=${room.roomId}.${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}`,
+        'Set-Cookie': `${guestCookie}=${room.roomId}.${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure ? '; Secure' : ''}`,
       } });
     },
-    async canLoadRuntime(headers) {
-      if (await owner(headers)) return true;
-      const [roomId, token] = readCookie(headers, guestCookie).split('.');
-      return Boolean(await guest(roomId, token));
+    async runtimeStatus(request) {
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } });
+      return new Response(null, { status: await authorized(request.headers) ? 204 : 401 });
     },
+    authorized,
   };
 }

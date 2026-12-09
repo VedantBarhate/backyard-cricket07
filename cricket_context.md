@@ -186,7 +186,7 @@ The final application should be forkable and importable into Vercel with documen
 
 Keep the Cricket 07 GitHub repository public. Import it into a Vercel project separate from the private download API project. Each Vercel project builds from the root of its own GitHub repository and has its own dependencies and server-side environment settings. [Cricket 07 repository](https://github.com/VedantBarhate/backyard-cricket07)
 
-Do not treat the existing Lite files or downloaded runtime as public deployment inputs. Decide how to initialize the runtime lawfully before designing the final deploy button. Possible solutions include a runtime explicitly licensed for redistribution, or a supported local build/import workflow using users' own authorized game copies. Browser import of a runtime as well as data is an engineering proposal; worker URLs, CSP, cross-origin isolation, caching, memory and browser support need validation. If this cannot be made fork-and-deploy without an additional user build step, document the limitation transparently and seek owner approval. Do not claim a one-click playable deployment until tested.
+The hosted app uses a bring-your-own-runtime flow. Each player imports a compatible, authorized JavaScript and WASM pair into their own browser's OPFS. A same-origin service worker serves that player's files after a session check and includes the isolation headers needed by the runtime workers. The public build contains the launcher and app code. It excludes the game and runtime inputs in the private workspace. The local server also supports its existing filesystem runtime mode. [Stage 7 verification report](docs/stages/stage-07-report.md)
 
 Vercel should serve only authorized app/runtime files and room APIs. Redis should store bounded room coordination and signaling state, never original game data, runtime binaries or per-frame gameplay inputs. Gameplay should use WebRTC DataChannels; TURN may relay packets as needed. Do not introduce HTTP gameplay relay as an automatic fallback. If no supported path connects, expose the failure and useful diagnostics.
 
@@ -237,7 +237,7 @@ The Cricket repository will contain the **Download & Install** UI, shared browse
 
 Rooms and Federation share this installer, compatibility checks, and origin-local OPFS storage. Keep manual folder and ZIP import available when no signer token is configured or the service is unavailable. The signer is a central dependency for new automatic installations. Existing installations and manual imports remain usable independently, and gameplay continues between browsers using Backyard Connect and WebRTC. Keep the signer replaceable and configurable.
 
-In Stage 6A, the pending **Download Game** action appears beside the working **Choose a folder** button wherever an eligible player needs an installation. Move the separate folder button off the main menu after the Stage 7 download flow is verified. Keep manual imports available in game management and as a fallback for invited guests who cannot use automatic download.
+**Download Game**, **Choose a folder**, and **Import ZIP** appear wherever an eligible player needs a game installation. Keep the folder button on the main menu until the hosted installer passes end-to-end verification. Keep manual imports available in game management and as a fallback for invited guests who cannot use automatic download.
 
 #### Security requirements
 

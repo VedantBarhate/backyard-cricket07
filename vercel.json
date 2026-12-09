@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "pnpm build",
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+        { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" },
+        { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" },
+        { "key": "Content-Security-Policy", "value": "connect-src 'self' https:; worker-src 'self'" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/federation-config", "destination": "/api/cricket?route=config" },
+    { "source": "/api/federation/peer", "destination": "/api/cricket?route=federation-peer" },
+    { "source": "/api/:route(rooms|federation|owner|guest-access|runtime-access|download)", "destination": "/api/cricket?route=:route" }
+  ]
+}

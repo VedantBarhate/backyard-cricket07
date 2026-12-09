@@ -3,19 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "packageManager": "pnpm@10.28.2",
   "scripts": {
     "dev": "node --env-file-if-exists=.env.local server/local.mjs",
-    "test": "node --test"
+    "build": "node server/build-web.mjs",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
+    "@noble/hashes": "2.5.0",
+    "@zip.js/zip.js": "2.25.1",
     "backyard-connect": "https://github.com/VedantBarhate/backyard-connect/releases/download/v0.1.0-alpha.0/backyard-connect-0.1.0-alpha.0.tgz"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"]
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

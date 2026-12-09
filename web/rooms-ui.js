@@ -43,10 +43,9 @@ function invitationCode(input) {
   return new URLSearchParams(url.hash.slice(1)).get('invite') ?? '';
 }
 
-export async function mountRooms({ startGame, checkBrowser, gameDir, readInstallation, importGame, removeGame, downloadGame, show }) {
-  const response = await fetch('/federation-config');
-  if (!response.ok) throw new Error('Could not load the Backyard configuration. Reload to try again.');
-  const { ownerEnabled, enabled, trustedOrigins } = await response.json();
+export async function mountRooms({ config, startGame, checkBrowser, gameDir, lockInstalledFiles, readInstallation, importGame, importZip,
+  removeGame, downloadGame, runtime, show }) {
+  const { ownerEnabled, enabled, trustedOrigins } = config;
   const peer = { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 };
   const rooms = createRoomsClient({ peer });
   const federation = enabled && createFederationClient({ peer, trustedOrigins, allowLoopbackHttp: location.protocol === 'http:' });
@@ -61,6 +60,11 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   let view = 'auth';
   let mode = 'rooms';
   let marker;
+  let runtimeVersion;
+  let matchRuntime;
+  let releaseMatchFiles;
+  let runtimeError;
+  let installAbort;
   let room;
   let lockstep;
   let invitation;
@@ -84,8 +88,12 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
     const lobby = view === 'lobby';
     byId('install-card').hidden = !(['home', 'settings'].includes(view) || (lobby && !marker));
     byId('install-actions').hidden = Boolean(marker) || importing;
-    byId('remove-game').disabled = byId('reinstall').disabled = !marker || importing;
-    byId('play').disabled = !owner || !marker || busy || importing;
+    byId('remove-game').disabled = byId('reinstall').disabled = byId('reinstall-zip').disabled = !marker || importing;
+    byId('play').disabled = !owner || !marker || Boolean(runtime && !runtimeVersion) || busy || importing;
+    byId('install-cancel').hidden = !installAbort;
+    byId('runtime-card').hidden = !runtime || !(['home', 'settings'].includes(view) || lobby) || Boolean(runtimeVersion && view !== 'settings');
+    byId('pick-runtime').disabled = busy || importing;
+    write('runtime-summary', runtimeError || (runtimeVersion ? 'Runtime installed in this browser.' : 'Choose the folder with your authorized cricket07.js and WASM files.'));
     write('install-title', marker ? 'Game Installed and Ready' : 'Game Not Installed');
     write('install-summary', marker
       ? (marker.edition || (view === 'settings' && marker.version ? 'Installation ID ' + marker.version : 'Installed in this browser.'))
@@ -94,8 +102,13 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
 
   function navigate(next) {
     view = next;
-    const slots = { home: 'home-install', settings: 'settings-install', lobby: 'guest-install-slot' };
-    if (slots[next]) byId(slots[next]).append(install);
+    const slots = { home: ['home-install', 'home-runtime'], settings: ['settings-install', 'settings-runtime'],
+      lobby: ['guest-install-slot', 'guest-runtime'] };
+    if (slots[next]) {
+      const [installSlot, runtimeSlot] = slots[next];
+      byId(installSlot).append(install);
+      byId(runtimeSlot).append(byId('runtime-card'));
+    }
     byId('owner-nav').hidden = !owner || Boolean(room);
     if (next === 'settings') write('diagnostics', lastConnection ?? (federation
       ? 'Both match types are available. Connection details appear after you connect.'
@@ -193,13 +206,14 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
     write('lobby-compatibility', lockstep.mismatch ? 'Files or runtime differ' : lockstep.compatible ? 'Files and runtime match' : 'Pending');
     write('rooms-lobby-status', lockstep.mismatch ? 'Import matching game files before starting a new match.'
       : !marker ? 'Install the game to get ready.'
+      : runtime && !runtimeVersion ? 'Choose a browser runtime to get ready.'
       : room.state === 'failed' ? 'Could not connect. Leave and try a fresh match.'
       : lockstep.canStart ? 'Both players are ready. Start when you’re set.'
       : allReady && lockstep.compatible ? 'Both players are ready.'
       : allReady ? 'Checking game compatibility…' : 'Both players must get ready.');
     byId('rooms-start').hidden = !host;
     byId('rooms-start').disabled = busy || !lockstep.canStart;
-    byId('rooms-ready').disabled = busy || importing || !marker || (host ? ownerReady : guestReady);
+    byId('rooms-ready').disabled = busy || importing || !marker || Boolean(runtime && !runtimeVersion) || (host ? ownerReady : guestReady);
     byId('rooms-leave').disabled = importing;
   }
 
@@ -208,6 +222,8 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
     ending = true;
     const active = room;
     lockstep.dispose();
+    releaseMatchFiles?.();
+    releaseMatchFiles = undefined;
     clearInterval(timer);
     byId('rooms-end').hidden = true;
     if (playing) write('netstatus', message);
@@ -239,6 +255,7 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   function enter(session, invite) {
     room = session;
     invitation = invite;
+    matchRuntime = undefined;
     ping = path = undefined;
     nextSample = 0;
     write('lobby-mode', modes[mode].name);
@@ -248,7 +265,7 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
       start: match => {
         playing = true;
         byId('rooms-end').hidden = false;
-        startGame(match).catch(error => lockstep?.terminate('Could not start the local game. ' + error.message));
+        startGame(match, matchRuntime).catch(error => lockstep?.terminate('Could not start the local game. ' + error.message));
       },
       end: message => { void leave(message); },
       change: render,
@@ -298,20 +315,22 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
     if (fraction !== undefined) byId('progress').value = fraction;
   };
 
-  async function installFiles(operation) {
+  async function installFiles(operation, canCancel = false) {
     if ((!owner && !room) || busy || importing || ending) return;
     importing = true;
+    installAbort = canCancel ? new AbortController() : undefined;
     applyBusy();
     try {
       if (owner && !room && !await ownerActive()) return;
-      await operation(reportInstall);
+      await operation(reportInstall, installAbort?.signal);
       reportInstall('Game installation complete.');
     } catch (error) {
-      reportInstall(messageFor(error));
+      reportInstall(installAbort?.signal.aborted ? 'Installation cancelled. You can try again.' : messageFor(error));
     } finally {
       try { marker = await readInstallation(); }
       catch (error) { marker = null; reportInstall(messageFor(error)); }
       importing = false;
+      installAbort = undefined;
       applyBusy();
     }
   }
@@ -338,7 +357,10 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
         throw error;
       }
       owner = true;
-      try { marker = await readInstallation(); }
+      try {
+        marker = await readInstallation();
+        runtimeVersion = await runtime?.version();
+      }
       catch (error) { reportInstall(messageFor(error)); }
       navigate('home');
     });
@@ -372,7 +394,9 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   byId('play').onclick = () => void withAction('rooms-notice', async () => {
     if (!await ownerActive() || !await readInstallation()) return;
     await checkBrowser();
-    await startGame();
+    const version = await runtime?.version();
+    if (runtime && !version) throw new Error('Choose a browser runtime folder first.');
+    await startGame(undefined, version);
   });
   byId('rooms-join-form').onsubmit = event => {
     event.preventDefault();
@@ -389,7 +413,10 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
           } });
           if (!granted.ok) throw new Error('Match access expired. Ask your friend for a new joining code.');
         }
-        try { marker = await readInstallation(); }
+        try {
+          marker = await readInstallation();
+          runtimeVersion = await runtime?.version();
+        }
         catch (error) { reportInstall(messageFor(error)); }
         input.value = '';
         enter(session);
@@ -437,13 +464,22 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   byId('cancel-match').onclick = () => room ? void leave('Match cancelled.') : navigate('online');
   byId('rooms-ready').onclick = () => void withAction('rooms-lobby-error', async () => {
     const active = room;
-    if (!await readInstallation()) throw new Error('Choose a compatible game folder first.');
-    await checkBrowser();
-    write('rooms-lobby-status', 'Checking your installed game files…');
-    const fingerprint = await buildFingerprint(await gameDir(false));
-    if (active !== room || ending) return;
-    lockstep.setFingerprint(fingerprint);
-    await active.setReady(true);
+    const release = releaseMatchFiles ?? await lockInstalledFiles();
+    try {
+      if (!await readInstallation()) throw new Error('Choose a compatible game folder first.');
+      await checkBrowser();
+      write('rooms-lobby-status', 'Checking your installed game files…');
+      const version = await runtime?.version();
+      if (runtime && !version) throw new Error('Choose a browser runtime folder first.');
+      const fingerprint = await buildFingerprint(await gameDir(), version);
+      if (active !== room || ending) return;
+      releaseMatchFiles = release;
+      lockstep.setFingerprint(fingerprint);
+      matchRuntime = version;
+      await active.setReady(true);
+    } finally {
+      if (releaseMatchFiles !== release) release();
+    }
   });
   byId('rooms-start').onclick = () => {
     const minimumAllowance = Math.max(0, ping ?? 0) / 2 + 3;
@@ -452,14 +488,38 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   byId('rooms-leave').onclick = () => void leave('Left the match.');
   byId('rooms-end').onclick = () => lockstep?.terminate('Match ended.');
   byId('pick').onclick = byId('reinstall').onclick = () => folder.click();
+  const zipPicker = byId('game-zip');
+  byId('pick-zip').onclick = byId('reinstall-zip').onclick = () => zipPicker.click();
+  zipPicker.onchange = () => {
+    const zip = zipPicker.files[0];
+    zipPicker.value = '';
+    if (zip) void installFiles((report, signal) => importZip(zip, report, signal), true);
+  };
+  byId('cancel-install').onclick = () => installAbort?.abort();
   byId('download-game').onclick = () => {
-    if (downloadGame) void installFiles(downloadGame);
+    if (downloadGame) void installFiles(downloadGame, true);
     else reportInstall('Automatic downloads aren’t available yet. Choose a folder to install the game.');
   };
   folder.onchange = () => {
     const files = [...folder.files];
     folder.value = '';
     if (files.length) void installFiles(report => importGame(files, report));
+  };
+  const runtimePicker = byId('runtime-folder');
+  byId('pick-runtime').onclick = () => runtimePicker.click();
+  runtimePicker.onchange = async () => {
+    const files = [...runtimePicker.files];
+    runtimePicker.value = '';
+    if (!runtime || !files.length || (!owner && !room) || busy || importing || ending) return;
+    importing = true;
+    runtimeError = 'Installing the browser runtime…';
+    applyBusy();
+    try {
+      if (owner && !room && !await ownerActive()) return;
+      runtimeVersion = await runtime.importFiles(files);
+      runtimeError = undefined;
+    } catch (error) { runtimeError = messageFor(error); }
+    finally { importing = false; applyBusy(); }
   };
   byId('remove-game').onclick = () => {
     dialog.returnValue = 'cancel';
@@ -476,13 +536,17 @@ export async function mountRooms({ startGame, checkBrowser, gameDir, readInstall
   };
   window.addEventListener('hashchange', consumeInvite);
   window.addEventListener('pagehide', () => {
+    installAbort?.abort();
     lockstep?.dispose();
     room?.disconnect();
     clearInterval(timer);
   });
 
   if (owner) {
-    try { marker = await readInstallation(); }
+    try {
+      marker = await readInstallation();
+      runtimeVersion = await runtime?.version();
+    }
     catch (error) { reportInstall(messageFor(error)); }
   }
   if (notice) write(owner ? 'rooms-notice' : 'auth-message', notice);

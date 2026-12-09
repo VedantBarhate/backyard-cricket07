@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,12 +10,14 @@ import { createMemoryStore } from 'backyard-connect/adapters/memory';
 import { createBackend, createGuestTokenKey, createPassphraseVerifier } from 'backyard-connect/core/server';
 import { createFederationHandlers } from 'backyard-connect/federation/server';
 import { createRoomsHandler } from 'backyard-connect/rooms/server';
-import { build } from 'esbuild';
 import manifest from '../package.json' with { type: 'json' };
-import { createLocalAccess } from './access.mjs';
+import { bundleWeb } from './build-web.mjs';
+import { createAccess } from './access.mjs';
+import { createDownloadRoute } from './download.mjs';
 
 const web = name => fileURLToPath(new URL(`../web/${name}`, import.meta.url));
 const runtime = resolve(process.env.BACKYARD_RUNTIME_DIR || 'Cricket07-Runtime');
+const browserRuntime = process.env.BACKYARD_BROWSER_RUNTIME === '1';
 const passphrase = process.env.BACKYARD_OWNER_PASSPHRASE;
 const port = Number(process.env.BACKYARD_LOCAL_PORT ?? 8007);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid BACKYARD_LOCAL_PORT.');
@@ -28,24 +30,14 @@ for (const value of remoteOrigins) {
   }
 }
 const federationEnabled = Boolean(passphrase && remoteOrigins.length);
-const federationConfig = Buffer.from(JSON.stringify({ ownerEnabled: Boolean(passphrase), enabled: federationEnabled,
-  trustedOrigins: federationEnabled ? remoteOrigins : [] }));
-
-const wasmFiles = (await readdir(runtime, { withFileTypes: true }))
-  .filter(entry => entry.isFile() && /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i.test(entry.name));
-if (wasmFiles.length !== 1) throw new Error('Supply one compatible Cricket 07 WASM file in the runtime directory.');
-const glue = resolve(runtime, 'cricket07.js');
-const wasm = resolve(runtime, wasmFiles[0].name);
-
 async function hashFile(filename) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
 }
 
-const runtimeHashes = await Promise.all([hashFile(glue), hashFile(wasm)]);
-const runtimeId = createHash('sha256').update(JSON.stringify(runtimeHashes)).digest('hex');
-const { outputFiles } = await build({ entryPoints: [web('rooms-ui.js')], bundle: true, format: 'esm', write: false });
+const { outputFiles } = await bundleWeb({ write: false });
+const bundles = new Map(outputFiles.map(file => ['/' + basename(file.path), file.contents]));
 const javascript = 'text/javascript; charset=utf-8';
 const assets = new Map([
   ['/', [web('index.html'), 'text/html; charset=utf-8']],
@@ -53,12 +45,23 @@ const assets = new Map([
   ['/pitch.jpg', [web('pitch.jpg'), 'image/jpeg']],
   ['/loader.js', [web('loader.js'), javascript]],
   ['/audio-worklet.js', [web('audio-worklet.js'), javascript]],
+  ['/runtime-sw.js', [web('runtime-sw.js'), javascript]],
   ['/inter-latin.woff2', [web('inter-latin.woff2'), 'font/woff2']],
   ['/inter-latin-ext.woff2', [web('inter-latin-ext.woff2'), 'font/woff2']],
   ['/inter-LICENSE.txt', [web('inter-LICENSE.txt'), 'text/plain; charset=utf-8']],
-  ['/build/cricket07.js', [glue, javascript]],
-  ['/build/cricket07.wasm', [wasm, 'application/wasm']],
 ]);
+let runtimeId;
+if (!browserRuntime) {
+  const wasmFiles = (await readdir(runtime, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i.test(entry.name));
+  if (wasmFiles.length !== 1) throw new Error('Supply one compatible Cricket 07 WASM file in the runtime directory.');
+  const glue = resolve(runtime, 'cricket07.js');
+  const wasm = resolve(runtime, wasmFiles[0].name);
+  const runtimeHashes = await Promise.all([hashFile(glue), hashFile(wasm)]);
+  runtimeId = createHash('sha256').update(JSON.stringify(runtimeHashes)).digest('hex');
+  assets.set('/build/cricket07.js', [glue, javascript]);
+  assets.set('/build/cricket07.wasm', [wasm, 'application/wasm']);
+}
 const protectedRuntime = new Set(['/runtime-id', '/build/cricket07.js', '/build/cricket07.wasm']);
 
 const roomsStore = passphrase ? createMemoryStore() : undefined;
@@ -94,8 +97,10 @@ const server = createServer(async (incoming, outgoing) => {
   outgoing.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   outgoing.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   const peers = federationEnabled ? ` ${remoteOrigins.join(' ')}` : '';
-  outgoing.setHeader('Content-Security-Policy', `connect-src 'self'${peers}; worker-src 'self'`);
+  const storage = process.env.DOWNLOAD_SIGNER_URL ? ' https://t3.storage.dev https://*.t3.storage.dev' : '';
+  outgoing.setHeader('Content-Security-Policy', `connect-src 'self'${peers}${storage}; worker-src 'self'`);
   outgoing.setHeader('Cache-Control', 'no-store');
+  outgoing.setHeader('Referrer-Policy', 'no-referrer');
   const origin = `http://${incoming.headers.host}`;
   if (!origins.has(origin)) {
     outgoing.writeHead(400).end();
@@ -107,7 +112,7 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.writeHead(400).end();
       return;
     }
-    const { routes, access } = origins.get(origin);
+    const { routes, access, federationConfig } = origins.get(origin);
     if (routes.has(target.pathname)) {
       const handle = routes.get(target.pathname);
       if (handle) await handleApi(incoming, outgoing, origin, target.pathname, handle);
@@ -118,15 +123,14 @@ const server = createServer(async (incoming, outgoing) => {
       outgoing.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
-    if (protectedRuntime.has(target.pathname) && !await access.canLoadRuntime(new Headers(incoming.headers))) {
+    if (protectedRuntime.has(target.pathname) && !await access.authorized(new Headers(incoming.headers))) {
       outgoing.writeHead(401).end();
       return;
     }
-    const body = target.pathname === '/rooms-ui.js' ? outputFiles[0].contents
-      : target.pathname === '/federation-config' ? federationConfig
-      : target.pathname === '/runtime-id' ? Buffer.from(runtimeId) : undefined;
+    const body = bundles.get(target.pathname) ?? (target.pathname === '/federation-config' ? federationConfig
+      : target.pathname === '/runtime-id' && runtimeId ? Buffer.from(runtimeId) : undefined);
     if (body) {
-      const contentType = target.pathname === '/rooms-ui.js' ? javascript
+      const contentType = bundles.has(target.pathname) ? javascript
         : target.pathname === '/federation-config' ? 'application/json' : 'text/plain';
       outgoing.writeHead(200, { 'Content-Type': contentType, 'Content-Length': body.byteLength });
       outgoing.end(incoming.method === 'HEAD' ? undefined : body);
@@ -156,12 +160,18 @@ server.listen(port, '127.0.0.1', () => {
       backend: federationBackend, store: federationStore, origin, rateLimitSubject,
       appId: 'backyard-cricket07', appVersion: manifest.version, allowedRemoteOrigins: remoteOrigins, allowLoopbackHttp: true,
     });
-    const access = createLocalAccess({ origin, rooms, roomsBackend, federationBackend });
+    const access = createAccess({ origin, rooms, roomsBackend, federationBackend });
+    const download = createDownloadRoute({ origin, authorize: access.authorized });
+    const federationConfig = Buffer.from(JSON.stringify({
+      ownerEnabled: Boolean(passphrase), enabled: federationEnabled,
+      trustedOrigins: federationEnabled ? remoteOrigins : [], browserRuntime, downloadEnabled: Boolean(download),
+    }));
     const routes = new Map([
       ['/api/owner', access.ownerStatus], ['/api/guest-access', access.grantGuest],
       ['/api/rooms', access.rooms], ['/api/federation', federation?.local], ['/api/federation/peer', federation?.remote],
+      ['/api/runtime-access', access.runtimeStatus], ['/api/download', download],
     ]);
-    origins.set(origin, { routes, access });
+    origins.set(origin, { routes, access, federationConfig });
   }
   console.log(`http://127.0.0.1:${listenPort}/`);
 });
