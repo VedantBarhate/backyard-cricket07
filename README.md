@@ -1,43 +1,59 @@
 # Backyard Cricket 07
 
-Phase 3 of the Backyard ecosystem adapts the [Cricket 07 browser port](https://github.com/Dhaiwat10/cricket07-browser) by Dhaiwat Pandya into an independent, self-hostable browser app for private two-player matches. **Stage 6 verified that both multiplayer modes stay in sync under controlled localhost jitter.**
+Backyard Cricket 07 is a self-hostable browser app for playing Cricket 07 solo or in private two-player matches. It adapts Dhaiwat Pandya’s browser port and uses Backyard Connect for invitations and peer-to-peer multiplayer.
 
-Backyard Cricket 07 offers two multiplayer modes. **Shared Backyard** uses Backyard Connect Rooms so a friend can join on the host's site without the owner passphrase. **Connect Backyards** uses Federation so each player can stay on their own authenticated site. Both use the same lobby, deterministic lockstep engine, and transport adapter. [Backyard Connect](https://github.com/VedantBarhate/backyard-connect) · [Backyard Football](https://github.com/VedantBarhate/backyard-football)
+## Play
 
-## Local workspace
+Open your deployment in Chrome and select **Unlock Backyard**. On an approved deployment, **Download Game** installs the game files and browser runtime in one step. You can also use **Choose a folder** or **Import ZIP** for authorized game files and **Choose runtime folder** for a compatible `cricket07.js` and `cricket07*.wasm` pair. The browser keeps both installations for that site and profile.
 
-| Path | Purpose |
+| Mode | How to play |
 | --- | --- |
-| `cricket07-browser/` | MIT-licensed upstream source reference with its own Git history. |
-| `Cricket07-Lite/` | Private game input files for compatibility investigation, including data, audio, and a Windows executable. |
-| `Cricket07-Runtime/` | Private precompiled JavaScript glue and WebAssembly pair under compatibility investigation. |
+| **Solo** | Select **Solo** in the launcher, then **Play Now** in the game. |
+| **Shared Backyard** | Create a match and share its invitation link or joining code. Your friend joins on your site through **Join a Friend’s Match**. Keep your owner passphrase private. |
+| **Connect Backyards** | Each player unlocks their own compatible deployment. Create a match and share the joining code. Your friend enters it under **Connect Backyards** on their site. |
 
-The root repository ignores all three directories. Bring your own authorized game files and runtime. The upstream MIT license covers the port's source and grants no rights to EA's game code, assets, or proprietary-derived runtime binaries. Keep those inputs local and out of source control, CI artifacts, and public builds. This project is unofficial and unaffiliated with Electronic Arts.
+Both players need matching game files and runtimes. In either multiplayer mode, select **Ready to Play** on both sides, then have the host select **Start Match**. Shared Backyard uses Backyard Connect Rooms and Connect Backyards uses Backyard Connect Federation. Both use the same deterministic lockstep engine. [Backyard Connect](https://github.com/VedantBarhate/backyard-connect)
 
-## Development
+## Deploy to Vercel
 
-The [project specification](cricket_context.md) governs development. Stage reports cover [runtime feasibility](docs/stages/stage-01-report.md), [localhost solo play](docs/stages/stage-02-report.md), [upstream netplay](docs/stages/stage-03-report.md), [Rooms](docs/stages/stage-04-report.md), [Federation](docs/stages/stage-05-report.md), [hardening and measurements](docs/stages/stage-06-report.md), and the [Stage 6A launcher and match flows](docs/stages/stage-06a-report.md).
+1. Import your fork into Vercel. Use **Other** as the framework preset and `./` as the root directory. The repository specifies the build, output directory, and Node.js version. [Vercel build settings](https://vercel.com/docs/builds/configure-a-build)
+2. Connect an **Upstash Redis** database to the project’s **Production** environment through the Vercel Marketplace. [Vercel and Upstash integration](https://upstash.com/docs/redis/howto/vercelintegration)
+3. Set `BACKYARD_OWNER_PASSPHRASE` in **Production** to a private value of at least 12 characters. Deploy and open the stable production URL. If you use a custom domain, set `BACKYARD_PUBLIC_ORIGIN` to the exact HTTPS origin, such as `https://cricket.example.com`.
 
-For local development, use Node.js 24, pnpm 10.28.2, and Chrome. Install with `pnpm install --frozen-lockfile`, set `BACKYARD_OWNER_PASSPHRASE` in `.env.local`, and run `pnpm dev` with the compatible local runtime in `Cricket07-Runtime/`. Open the printed URL, select **Unlock Backyard**, and use **Choose a folder** to import authorized game files. The app needs WebGPU, WebAssembly threads with `SharedArrayBuffer`, cross-origin isolation, and OPFS storage. [Stage 6A smoke test](docs/stages/stage-06a-report.md#local-smoke-test)
-
-For **Connect Backyards**, run two local instances with separate ports and passphrases, and configure each in `BACKYARD_FEDERATION_PEER_ORIGINS` on the other. Unlock each deployment and have the guest enter the joining code on their own site. [Two-origin server setup](docs/stages/stage-05-report.md#local-launch)
-
-Import an authorized game folder or ZIP on either the owner menu or an invited guest's lobby. When the deployment enables **Download Game**, the browser downloads, verifies, and installs the archive directly from Tigris. The folder and ZIP pickers work with the signing service disabled. [Roadmap](cricket_context.md#10-stage-wise-roadmap)
-
-The private `backyard-cricket07-download-api` signer is a separate Vercel project and Git repository. Its optional local checkout lives in the ignored `backyard-download-api/` folder. The Cricket backend checks player access and authenticates with the approved Vercel project identity or a private token for a custom deployment. [Signer architecture and security](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris)
-
-## Hosted setup
-
-1. Import this public repository into its own Vercel project. The checked-in settings build the web assets and configure the API gateway. The hosted app uses Node.js 24. [Vercel build settings](https://vercel.com/docs/builds/configure-a-build)
-2. Attach an Upstash Redis database for Cricket multiplayer using Marketplace. In Production, set `BACKYARD_OWNER_PASSPHRASE` to a private value of at least 12 characters. Open the stable production domain. For a custom domain, set `BACKYARD_PUBLIC_ORIGIN` to its exact HTTPS origin. [Vercel and Upstash integration](https://upstash.com/docs/redis/howto/vercelintegration)
-3. For hosted game and runtime downloads, request one-time approval from the signer maintainer. The repository supplies the download settings for approved Vercel forks. Manual **Import ZIP**, **Choose a folder**, and **Choose runtime folder** are also available. The runtime JavaScript executes on the site, so use a compatible runtime you trust and have permission to use. Both installs are stored per browser and origin.
-4. For **Connect Backyards**, add the exact HTTPS origin of each approved peer to `BACKYARD_FEDERATION_PEER_ORIGINS` on each project. See `.env.example` for optional TURN credentials. Verify cross-network matches separately.
-
-For a local rehearsal of the hosted runtime path, set `BACKYARD_BROWSER_RUNTIME=1` before starting the local server. Leave it unset to use `Cricket07-Runtime/` as before. [Stage 7 verification report](docs/stages/stage-07-report.md)
+For **Connect Backyards**, set `BACKYARD_FEDERATION_PEER_ORIGINS` on each deployment to the exact HTTPS origin of the other. Use a comma-separated list for multiple peers. The environment template also lists optional TURN settings. [.env.example](.env.example)
 
 ### Enable one-click installation
 
-1. Deploy your fork as described above. For the shared installer, make sure **Settings → Security → Secure Backend Access with OIDC Federation** is enabled and give the signer maintainer your production URL, Vercel project ID, team ID, and team slug. The maintainer approves the project once in the signer's Redis. The app uses the shared signer and the `cricket07-lite-v1` and `cricket07-runtime-v1` archives. [Vercel deployment identity](https://vercel.com/docs/oidc)
-2. In a fresh browser profile, unlock the app and click **Download Game**. The launcher installs the game and runtime, then enables **Solo**. **Download Runtime** completes an existing game installation without fetching the game ZIP again. Repeat from an invited guest's lobby. [Tigris CORS documentation](https://www.tigrisdata.com/docs/buckets/cors/)
+The shared installer uses Vercel’s deployment identity. On your Cricket project, enable **Secure Backend Access with OIDC Federation** under **Settings → Security**. Give the signer maintainer your production URL, Vercel **Project ID**, **Team ID**, and **team slug** for one-time approval. Approved forks use the built-in signer URL and archive IDs. [Vercel deployment identity](https://vercel.com/docs/oidc) · [Find your Project ID](https://vercel.com/docs/project-configuration/general-settings#project-id) · [Find your Team ID](https://vercel.com/docs/accounts#find-your-team-id)
 
-The signer maintainer registers the authorized game ZIP and a separate authorized runtime ZIP containing `cricket07.js` and `cricket07*.wasm` at its root. Both are stored in private Tigris. The signer grants only approved IDs and the browser needs a CORS `GET` response for its production origin. `DOWNLOAD_SIGNER_URL`, `DOWNLOAD_SIGNER_TOKEN`, `DOWNLOAD_ARCHIVE_ID`, and `DOWNLOAD_RUNTIME_ARCHIVE_ID` remain available for manual or custom deployments. An explicit token takes precedence over Vercel identity.
+After approval, unlock the site and select **Download Game**. The browser downloads and verifies the game and runtime archives directly from private Tigris storage. If game files are already installed, **Download Runtime** finishes setup without downloading the game ZIP again. Invited guests can install from their match lobby, and manual imports remain available.
+
+The shared signer runs in the separate private `backyard-cricket07-download-api` repository and Vercel project. The signer maintainer registers the authorized archives, grants project access, and configures browser access to the signed storage responses. Tigris credentials stay in the signer’s server-side environment. Custom deployments can use the `DOWNLOAD_*` overrides in the environment template. [Signer architecture](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris) · [.env.example](.env.example)
+
+## Run locally
+
+Use Node.js 24, pnpm 10.28.2, and Chrome. The app requires WebGPU, threaded WebAssembly with `SharedArrayBuffer`, cross-origin isolation, and browser file storage (OPFS).
+
+1. Create `.env.local` if needed and set `BACKYARD_OWNER_PASSPHRASE` to a private value of at least 12 characters.
+2. Put your authorized `cricket07.js` and matching `cricket07*.wasm` in `Cricket07-Runtime/`.
+3. Run the commands below. Open the printed URL, unlock the launcher, and use **Choose a folder** or **Import ZIP** to install your game files. The import needs the Cricket 07 executable, `Data/data.gob`, and the `Audio` folder.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Set `BACKYARD_BROWSER_RUNTIME=1` to use the hosted-style browser runtime picker locally. To run Connect Backyards between two local instances, configure separate ports and allow each instance’s origin on the other. [Local Federation setup](docs/stages/stage-05-report.md#local-launch)
+
+| Optional local folder | Purpose |
+| --- | --- |
+| `cricket07-browser/` | Upstream browser port source for reference. |
+| `Cricket07-Lite/` | Authorized local game files for manual import. |
+| `Cricket07-Runtime/` | Compatible JavaScript and WebAssembly files for the local server. |
+| `backyard-download-api/` | Independent checkout of the private download signer. |
+
+Git ignores these local folders. Keep game files, runtime binaries, and credentials out of source control and public build output. See the [project specification](cricket_context.md) and [stage documentation](docs/stages/) for implementation details.
+
+## Credits
+
+Backyard Cricket 07 is Phase 3 of the Backyard ecosystem and is maintained by Vedant Barhate. The upstream browser port is by Dhaiwat Pandya and its source is MIT-licensed. Cricket 07 is © Electronic Arts. This is an unofficial project. The game files and proprietary-derived runtime binaries require separate authorization. [Backyard Football](https://github.com/VedantBarhate/backyard-football) · [Cricket 07 browser port](https://github.com/Dhaiwat10/cricket07-browser)
