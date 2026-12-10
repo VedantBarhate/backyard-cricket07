@@ -1,9 +1,14 @@
-export function createDownloadRoute({ origin, authorize, env = process.env, fetch = globalThis.fetch }) {
-  const url = URL.parse(env.DOWNLOAD_SIGNER_URL?.trim() ?? '');
+export const hostedSignerUrl = 'https://backyard-cricket07-download-api.vercel.app/api/download';
+export const hostedRuntimeArchiveId = 'cricket07-runtime-v1';
+
+export function createDownloadRoute({ origin, authorize, env = process.env, fetch = globalThis.fetch,
+  vercelIdentity = false,
+  archiveId = env.DOWNLOAD_ARCHIVE_ID?.trim() || 'cricket07-lite-v1' }) {
+  const url = URL.parse(env.DOWNLOAD_SIGNER_URL?.trim() || (vercelIdentity ? hostedSignerUrl : ''));
   const token = env.DOWNLOAD_SIGNER_TOKEN?.trim();
-  const archiveId = env.DOWNLOAD_ARCHIVE_ID?.trim() || 'cricket07-lite-v1';
-  if (url?.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-      !/^[A-Za-z0-9_-]{43}$/.test(token ?? '') || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(archiveId)) return undefined;
+  const useVercelIdentity = !token && vercelIdentity && url?.href === hostedSignerUrl;
+  if (!archiveId || url?.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      (!useVercelIdentity && !/^[A-Za-z0-9_-]{43}$/.test(token ?? '')) || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(archiveId)) return undefined;
 
   const error = (value, status, headers = {}) => Response.json({ error: value }, {
     status, headers: { ...headers, 'Cache-Control': 'no-store' },
@@ -25,10 +30,14 @@ export function createDownloadRoute({ origin, authorize, env = process.env, fetc
         }
       } finally { reader.releaseLock(); }
     }
+    const bearer = useVercelIdentity ? request.headers.get('x-vercel-oidc-token') : token;
+    if (useVercelIdentity && (!bearer || bearer.length > 8192 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(bearer))) {
+      return error('download-identity-unavailable', 503);
+    }
     try {
       const reply = await fetch(url, {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
         body: JSON.stringify({ archiveId }),
         redirect: 'error',
         cache: 'no-store',
@@ -38,6 +47,7 @@ export function createDownloadRoute({ origin, authorize, env = process.env, fetc
         const retry = reply.headers.get('Retry-After') ?? '';
         return error('rate-limited', 429, /^\d{1,6}$/.test(retry) ? { 'Retry-After': retry } : {});
       }
+      if (reply.status === 401) return error('download-deployment-not-approved', 403);
       if (!reply.ok) return error('download-unavailable', 503);
       const { downloadUrl, expiresAt, archive } = await reply.json();
       const target = typeof downloadUrl === 'string' && downloadUrl.length <= 8192 ? URL.parse(downloadUrl) : null;

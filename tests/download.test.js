@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createDownloadRoute } from '../server/download.mjs';
+import { createDownloadRoute, hostedSignerUrl } from '../server/download.mjs';
 import { createVercelRoutes } from '../server/vercel.mjs';
 
 const origin = 'https://cricket.example';
@@ -56,19 +56,75 @@ test('the broker rejects untrusted signed URLs and propagates rate limiting safe
   assert.equal(response.headers.get('retry-after'), '30');
 });
 
+test('the configured runtime broker requests only its own approved archive', async () => {
+  const signedRuntime = { ...metadata, id: 'cricket07-runtime-v1' };
+  const handler = createDownloadRoute({ origin, authorize: () => true, archiveId: signedRuntime.id,
+    env: { DOWNLOAD_SIGNER_URL: signer, DOWNLOAD_SIGNER_TOKEN: token },
+    fetch: async (_url, { body }) => {
+      assert.deepEqual(JSON.parse(body), { archiveId: signedRuntime.id });
+      return Response.json({ downloadUrl: url, expiresAt: new Date(Date.now() + 60000).toISOString(), archive: signedRuntime });
+    },
+  });
+  const response = await handler(new Request(origin + '/api/runtime-download', { method: 'POST', headers: { origin } }));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).archive, signedRuntime);
+});
+
+test('the hosted broker defaults to the central URL and forwards Vercel identity only for an authorized player', async () => {
+  const requests = [];
+  const identity = 'fixture.signed.jwt';
+  const options = { origin, vercelIdentity: true, authorize: headers => headers.get('cookie') === 'owner',
+    env: {}, fetch: async (...args) => {
+      requests.push(args);
+      return new Response(null, { status: 401 });
+    },
+  };
+  const request = (cookie, identityHeader = {}) => new Request(origin + '/api/download', {
+    method: 'POST', headers: { origin, cookie, ...identityHeader },
+  });
+  const handler = createDownloadRoute(options);
+  assert.equal((await handler(request('', { 'x-vercel-oidc-token': identity }))).status, 401);
+  assert.equal((await handler(request('owner'))).status, 503);
+  assert.equal(requests.length, 0);
+  const response = await handler(request('owner', { 'x-vercel-oidc-token': identity }));
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'download-deployment-not-approved' });
+  assert.equal(requests[0][0].href, hostedSignerUrl);
+  assert.equal(requests[0][1].headers.Authorization, 'Bearer ' + identity);
+  assert.deepEqual(JSON.parse(requests[0][1].body), { archiveId });
+  assert.equal(requests[0][1].redirect, 'error');
+  assert.equal(createDownloadRoute({ ...options, env: { DOWNLOAD_SIGNER_URL: signer } }), undefined);
+  const manual = createDownloadRoute({ ...options, env: { DOWNLOAD_SIGNER_URL: signer, DOWNLOAD_SIGNER_TOKEN: token } });
+  await manual(request('owner', { 'x-vercel-oidc-token': identity }));
+  assert.equal(requests[1][0].href, signer);
+  assert.equal(requests[1][1].headers.Authorization, 'Bearer ' + token);
+});
+
 test('the Vercel gateway supports Marketplace config and keeps runtime routes protected', async () => {
-  const handler = await createVercelRoutes({
+  const env = {
     VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'cricket.example',
     BACKYARD_OWNER_PASSPHRASE: 'test passphrase for the gateway',
     KV_REST_API_URL: 'https://registry.example', KV_REST_API_TOKEN: 'fixture-token',
     BACKYARD_FEDERATION_PEER_ORIGINS: 'https://second-cricket.example',
     DOWNLOAD_SIGNER_URL: signer, DOWNLOAD_SIGNER_TOKEN: token,
-  });
+  };
+  const handler = await createVercelRoutes(env);
   const get = route => handler(new Request(origin + '/api/cricket?route=' + route));
   assert.deepEqual(await (await get('config')).json(), { ownerEnabled: true, enabled: true,
-    trustedOrigins: ['https://second-cricket.example'], browserRuntime: true, downloadEnabled: true });
+    trustedOrigins: ['https://second-cricket.example'], browserRuntime: true, downloadEnabled: true, runtimeDownloadEnabled: false });
   assert.deepEqual(await (await get('owner')).json(), { authorized: false });
   assert.equal((await get('runtime-access')).status, 401);
   assert.equal((await get('download')).status, 405);
+  assert.equal((await get('runtime-download')).status, 503);
   assert.equal((await get('unknown')).status, 404);
+  const withRuntime = await createVercelRoutes({ ...env, DOWNLOAD_RUNTIME_ARCHIVE_ID: 'cricket07-runtime-v1' });
+  assert.equal((await (await withRuntime(new Request(origin + '/api/cricket?route=config'))).json()).runtimeDownloadEnabled, true);
+  assert.equal((await withRuntime(new Request(origin + '/api/cricket?route=runtime-download', {
+    method: 'POST', headers: { origin },
+  }))).status, 401);
+  const { DOWNLOAD_SIGNER_URL, DOWNLOAD_SIGNER_TOKEN, ...forkEnv } = env;
+  const fork = await createVercelRoutes(forkEnv);
+  const forkConfig = await (await fork(new Request(origin + '/api/cricket?route=config'))).json();
+  assert.equal(forkConfig.downloadEnabled, true);
+  assert.equal(forkConfig.runtimeDownloadEnabled, true);
 });

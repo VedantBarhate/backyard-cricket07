@@ -161,15 +161,19 @@ server.listen(port, '127.0.0.1', () => {
       appId: 'backyard-cricket07', appVersion: manifest.version, allowedRemoteOrigins: remoteOrigins, allowLoopbackHttp: true,
     });
     const access = createAccess({ origin, rooms, roomsBackend, federationBackend });
-    const download = createDownloadRoute({ origin, authorize: access.authorized });
+    const downloadOptions = { origin, authorize: access.authorized };
+    const download = createDownloadRoute(downloadOptions);
+    const runtimeDownload = browserRuntime && createDownloadRoute({ ...downloadOptions,
+      archiveId: process.env.DOWNLOAD_RUNTIME_ARCHIVE_ID?.trim() ?? '' });
     const federationConfig = Buffer.from(JSON.stringify({
       ownerEnabled: Boolean(passphrase), enabled: federationEnabled,
       trustedOrigins: federationEnabled ? remoteOrigins : [], browserRuntime, downloadEnabled: Boolean(download),
+      runtimeDownloadEnabled: Boolean(runtimeDownload),
     }));
     const routes = new Map([
       ['/api/owner', access.ownerStatus], ['/api/guest-access', access.grantGuest],
       ['/api/rooms', access.rooms], ['/api/federation', federation?.local], ['/api/federation/peer', federation?.remote],
-      ['/api/runtime-access', access.runtimeStatus], ['/api/download', download],
+      ['/api/runtime-access', access.runtimeStatus], ['/api/download', download], ['/api/runtime-download', runtimeDownload],
     ]);
     origins.set(origin, { routes, access, federationConfig });
   }

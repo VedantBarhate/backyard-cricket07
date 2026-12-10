@@ -18,6 +18,6 @@
   "rewrites": [
     { "source": "/federation-config", "destination": "/api/cricket?route=config" },
     { "source": "/api/federation/peer", "destination": "/api/cricket?route=federation-peer" },
-    { "source": "/api/:route(rooms|federation|owner|guest-access|runtime-access|download)", "destination": "/api/cricket?route=:route" }
+    { "source": "/api/:route(rooms|federation|owner|guest-access|runtime-access|download|runtime-download)", "destination": "/api/cricket?route=:route" }
   ]
 }

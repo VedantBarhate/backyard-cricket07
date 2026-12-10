@@ -6,7 +6,7 @@
 'use strict';
 
 import {
-  activeGameName, downloadGame, enableRuntimeWorker, gameDir, importFolder, importRuntime, importZip,
+  activeGameName, downloadGame, downloadRuntime, enableRuntimeWorker, gameDir, importFolder, importRuntime, importZip,
   installedRuntime, lockInstalledFiles, readInstallation, removeGame, withInstalledFiles,
 } from '/installation.js';
 
@@ -521,6 +521,7 @@ async function boot() {
     roomsUI = await mountRooms({
       config, checkBrowser, gameDir, lockInstalledFiles, readInstallation, importGame: importFolder, importZip, removeGame, show,
       downloadGame: config.downloadEnabled ? downloadGame : undefined,
+      downloadRuntime: config.runtimeDownloadEnabled ? downloadRuntime : undefined,
       runtime: config.browserRuntime ? { importFiles: importRuntime, version: installedRuntime } : undefined,
       startGame: async (session, runtimeVersion) => {
         try { await withInstalledFiles(() => run(session, runtimeVersion)); }

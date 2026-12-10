@@ -44,7 +44,7 @@ function invitationCode(input) {
 }
 
 export async function mountRooms({ config, startGame, checkBrowser, gameDir, lockInstalledFiles, readInstallation, importGame, importZip,
-  removeGame, downloadGame, runtime, show }) {
+  removeGame, downloadGame, downloadRuntime, runtime, show }) {
   const { ownerEnabled, enabled, trustedOrigins } = config;
   const peer = { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 };
   const rooms = createRoomsClient({ peer });
@@ -64,6 +64,7 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
   let matchRuntime;
   let releaseMatchFiles;
   let runtimeError;
+  let runtimeFallback = false;
   let installAbort;
   let room;
   let lockstep;
@@ -86,15 +87,20 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
 
   function renderInstall() {
     const lobby = view === 'lobby';
-    byId('install-card').hidden = !(['home', 'settings'].includes(view) || (lobby && !marker));
-    byId('install-actions').hidden = Boolean(marker) || importing;
+    const needsRuntime = Boolean(runtime && !runtimeVersion);
+    const canFinish = Boolean(marker && needsRuntime && downloadRuntime);
+    byId('install-card').hidden = !(['home', 'settings'].includes(view) || (lobby && (!marker || canFinish || importing)));
+    byId('install-actions').hidden = importing || Boolean(marker && !canFinish);
+    byId('pick').hidden = byId('pick-zip').hidden = Boolean(marker);
+    write('download-game', canFinish ? 'Download Runtime' : 'Download Game');
     byId('remove-game').disabled = byId('reinstall').disabled = byId('reinstall-zip').disabled = !marker || importing;
     byId('play').disabled = !owner || !marker || Boolean(runtime && !runtimeVersion) || busy || importing;
     byId('install-cancel').hidden = !installAbort;
-    byId('runtime-card').hidden = !runtime || !(['home', 'settings'].includes(view) || lobby) || Boolean(runtimeVersion && view !== 'settings');
+    byId('runtime-card').hidden = !runtime || !(['home', 'settings'].includes(view) || lobby) ||
+      (view !== 'settings' && (Boolean(runtimeVersion) || Boolean(downloadRuntime && !runtimeFallback)));
     byId('pick-runtime').disabled = busy || importing;
     write('runtime-summary', runtimeError || (runtimeVersion ? 'Runtime installed in this browser.' : 'Choose the folder with your authorized cricket07.js and WASM files.'));
-    write('install-title', marker ? 'Game Installed and Ready' : 'Game Not Installed');
+    write('install-title', marker ? (canFinish ? 'Game Files Installed' : 'Game Installed and Ready') : 'Game Not Installed');
     write('install-summary', marker
       ? (marker.edition || (view === 'settings' && marker.version ? 'Installation ID ' + marker.version : 'Installed in this browser.'))
       : 'Install once per browser profile and website while browser storage is intact.');
@@ -206,7 +212,7 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
     write('lobby-compatibility', lockstep.mismatch ? 'Files or runtime differ' : lockstep.compatible ? 'Files and runtime match' : 'Pending');
     write('rooms-lobby-status', lockstep.mismatch ? 'Import matching game files before starting a new match.'
       : !marker ? 'Install the game to get ready.'
-      : runtime && !runtimeVersion ? 'Choose a browser runtime to get ready.'
+      : runtime && !runtimeVersion ? (downloadRuntime ? 'Download the runtime to get ready.' : 'Choose a browser runtime to get ready.')
       : room.state === 'failed' ? 'Could not connect. Leave and try a fresh match.'
       : lockstep.canStart ? 'Both players are ready. Start when you’re set.'
       : allReady && lockstep.compatible ? 'Both players are ready.'
@@ -323,7 +329,7 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
     try {
       if (owner && !room && !await ownerActive()) return;
       await operation(reportInstall, installAbort?.signal);
-      reportInstall('Game installation complete.');
+      reportInstall('Installation complete.');
     } catch (error) {
       reportInstall(installAbort?.signal.aborted ? 'Installation cancelled. You can try again.' : messageFor(error));
     } finally {
@@ -333,6 +339,24 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
       installAbort = undefined;
       applyBusy();
     }
+  }
+
+  function installWithRuntime(installGame, canCancel = true) {
+    return installFiles(async (report, signal) => {
+      await installGame?.(report, signal);
+      if (!downloadRuntime) return;
+      runtimeVersion = await runtime.version();
+      if (runtimeVersion) return;
+      try {
+        await downloadRuntime(report, signal);
+        runtimeVersion = await runtime.version();
+        runtimeFallback = false;
+        runtimeError = undefined;
+      } catch (error) {
+        if (!signal?.aborted) runtimeFallback = true;
+        throw error;
+      }
+    }, canCancel || Boolean(downloadRuntime));
   }
 
   byId('show-passphrase').onclick = () => {
@@ -493,17 +517,18 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
   zipPicker.onchange = () => {
     const zip = zipPicker.files[0];
     zipPicker.value = '';
-    if (zip) void installFiles((report, signal) => importZip(zip, report, signal), true);
+    if (zip) void installWithRuntime((report, signal) => importZip(zip, report, signal));
   };
   byId('cancel-install').onclick = () => installAbort?.abort();
   byId('download-game').onclick = () => {
-    if (downloadGame) void installFiles(downloadGame, true);
+    if (marker && downloadRuntime) void installWithRuntime();
+    else if (downloadGame) void installWithRuntime(downloadGame);
     else reportInstall('Automatic downloads aren’t available yet. Choose a folder to install the game.');
   };
   folder.onchange = () => {
     const files = [...folder.files];
     folder.value = '';
-    if (files.length) void installFiles(report => importGame(files, report));
+    if (files.length) void installWithRuntime(report => importGame(files, report), false);
   };
   const runtimePicker = byId('runtime-folder');
   byId('pick-runtime').onclick = () => runtimePicker.click();

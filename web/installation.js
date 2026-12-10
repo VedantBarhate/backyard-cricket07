@@ -7,6 +7,7 @@ const pointerFile = '.cricket07-install.json';
 const slots = ['rcgame', 'rcgame-alt'];
 const storageLock = 'cricket07-game-files';
 const maxBytes = 2 * 1024 ** 3;
+const maxRuntimeBytes = 128 * 1024 ** 2;
 const maxEntries = 10_000;
 const maxMetadataBytes = 16 * 1024 ** 2;
 const mb = bytes => Math.round(bytes / 1e6);
@@ -240,9 +241,7 @@ class BoundedZipReader extends BlobReader {
   }
 }
 
-async function extractZip(root, file, report, signal) {
-  if (file.size > maxBytes) throw new Error('This ZIP exceeds the 2 GiB archive limit.');
-  report('Checking the ZIP…');
+async function withZipEntries(file, signal, install) {
   const reader = new ZipReader(new BoundedZipReader(file), { strictness: 'strict' });
   try {
     const entries = [];
@@ -272,11 +271,18 @@ async function extractZip(root, file, report, signal) {
         },
       });
     }
-    await installEntries(root, prepareEntries(entries, true), report, signal, 'Extracting files', maxBytes);
+    await install(entries);
   } catch (error) {
     if (error.message === ERR_UNSAFE_FILENAME) throw new Error('The archive contains an unsafe file path.');
     throw error;
   } finally { await reader.close(); }
+}
+
+function extractZip(root, file, report, signal) {
+  if (file.size > maxBytes) throw new Error('This ZIP exceeds the 2 GiB archive limit.');
+  report('Checking the ZIP…');
+  return withZipEntries(file, signal, entries =>
+    installEntries(root, prepareEntries(entries, true), report, signal, 'Extracting files', maxBytes));
 }
 
 export function importZip(file, report, signal) {
@@ -287,40 +293,50 @@ export function importZip(file, report, signal) {
   });
 }
 
-async function requestDownload(signal) {
-  const reply = await fetch('/api/download', { method: 'POST', cache: 'no-store', signal });
+async function requestDownload(endpoint, signal) {
+  const reply = await fetch(endpoint, { method: 'POST', cache: 'no-store', signal });
   if (reply.status === 401) throw new Error('Your session expired. Unlock or join the match again.');
   if (reply.status === 429) throw new Error('Too many downloads. Try again in a moment.');
-  if (!reply.ok) throw new Error('Automatic downloads are unavailable. Try again or import your own files.');
+  if (!reply.ok) {
+    const details = await reply.json().catch(() => null);
+    if (details?.error === 'download-deployment-not-approved') {
+      throw new Error('This site needs download approval. Ask the site owner or import your own files.');
+    }
+    if (details?.error === 'download-identity-unavailable') {
+      throw new Error('Vercel deployment identity is unavailable. Ask the site owner or import your own files.');
+    }
+    throw new Error('Automatic downloads are unavailable. Try again or import your own files.');
+  }
   return reply.json();
 }
 
-export function downloadGame(report, signal) {
+function downloadArchive(type, endpoint, sizeLimit, install, report, signal) {
   return withFiles('exclusive', async () => {
     const root = await navigator.storage.getDirectory();
     await navigator.storage.persist?.();
     const name = '.cricket07-download.zip';
     await remove(root, name);
     try {
-      report('Requesting the game archive…');
-      let { downloadUrl, archive } = await requestDownload(signal);
+      report('Requesting the ' + type + ' archive…');
+      let { downloadUrl, archive } = await requestDownload(endpoint, signal);
       const download = async () => {
         try {
           return await fetch(downloadUrl, { credentials: 'omit', mode: 'cors', referrerPolicy: 'no-referrer',
             cache: 'no-store', redirect: 'error', signal });
         } catch (error) {
           if (signal?.aborted) throw error;
-          throw new Error('This site could not read the Tigris download. Try again or use Import ZIP.');
+          throw new Error('This site could not read the Tigris ' + type + ' download. Try again or use manual import.');
         }
       };
       let reply = await download();
       if ([401, 403].includes(reply.status)) {
         await reply.body?.cancel();
-        ({ downloadUrl, archive } = await requestDownload(signal));
+        ({ downloadUrl, archive } = await requestDownload(endpoint, signal));
         reply = await download();
       }
       if (!reply.ok || !reply.body) throw new Error('Could not download the archive. Try again or import your own files.');
-      if (!Number.isSafeInteger(archive?.sizeBytes) || archive.sizeBytes < 1 || archive.sizeBytes > maxBytes) {
+      if (!Number.isSafeInteger(archive?.sizeBytes) || archive.sizeBytes < 1 || archive.sizeBytes > sizeLimit) {
+        await reply.body.cancel();
         throw new Error('The download exceeds the archive limit or has an invalid size.');
       }
       await requireSpace(archive.sizeBytes);
@@ -330,7 +346,7 @@ export function downloadGame(report, signal) {
       let received = 0;
       let lastReport = 0;
       try {
-        report('Downloading game · 0%', 0);
+        report('Downloading ' + type + ' · 0%', 0);
         for await (const chunk of reply.body) {
           signal?.throwIfAborted();
           received += chunk.byteLength;
@@ -339,7 +355,7 @@ export function downloadGame(report, signal) {
           await writer.write(chunk);
           if (Date.now() - lastReport > 150 || received === archive.sizeBytes) {
             const fraction = received / archive.sizeBytes;
-            report('Downloading game · ' + Math.floor(fraction * 100) + '%', fraction);
+            report('Downloading ' + type + ' · ' + Math.floor(fraction * 100) + '%', fraction);
             lastReport = Date.now();
           }
         }
@@ -351,14 +367,20 @@ export function downloadGame(report, signal) {
         await writer.abort().catch(() => {});
         throw error;
       }
-      await extractZip(root, await handle.getFile(), report, signal);
+      signal?.throwIfAborted();
+      await install(root, await handle.getFile(), report, signal);
     } finally { await remove(root, name).catch(() => {}); }
   });
+}
+
+export function downloadGame(report, signal) {
+  return downloadArchive('game', '/api/download', maxBytes, extractZip, report, signal);
 }
 
 const runtimePointer = '.cricket07-runtime.json';
 const runtimeDirectory = 'cricket07-runtimes';
 const runtimeId = /^[a-f0-9]{64}$/;
+const wasmName = /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i;
 
 async function hashFile(file) {
   const hash = sha256.create();
@@ -366,21 +388,22 @@ async function hashFile(file) {
   return bytesToHex(hash.digest());
 }
 
-export async function importRuntime(files) {
+async function storeRuntime(root, files, signal) {
   const glue = files.find(file => file.name === 'cricket07.js');
-  const wasmFiles = files.filter(file => /^cricket07(?:\.[a-f0-9]+)?\.wasm$/i.test(file.name));
+  const wasmFiles = files.filter(file => wasmName.test(file.name));
   const wasm = wasmFiles[0];
   if (!glue || wasmFiles.length !== 1) throw new Error('Select the folder with cricket07.js and one Cricket 07 WASM file.');
-  if (!glue.size || glue.size + wasm.size > 128 * 1024 ** 2 ||
+  if (!glue.size || glue.size + wasm.size > maxRuntimeBytes ||
       !(await glue.slice(0, 1024 * 1024).text()).includes('createC07') ||
       bytesToHex(new Uint8Array(await wasm.slice(0, 8).arrayBuffer())) !== '0061736d01000000') {
     throw new Error('The selected files are not a compatible Cricket 07 browser runtime pair.');
   }
   const version = bytesToHex(sha256(encoder.encode(JSON.stringify(await Promise.all([hashFile(glue), hashFile(wasm)])))));
-  const root = await navigator.storage.getDirectory();
+  signal?.throwIfAborted();
   const versions = await root.getDirectoryHandle(runtimeDirectory, { create: true });
   const directory = await versions.getDirectoryHandle(version, { create: true });
   for (const [name, file] of [['cricket07.js', glue], ['cricket07.wasm', wasm]]) {
+    signal?.throwIfAborted();
     const writer = await (await directory.getFileHandle(name, { create: true })).createWritable();
     try {
       await writer.write(file);
@@ -390,8 +413,40 @@ export async function importRuntime(files) {
       throw error;
     }
   }
+  signal?.throwIfAborted();
   await writeJson(root, runtimePointer, { version });
   return version;
+}
+
+export function importRuntime(files) {
+  return withFiles('exclusive', async () => storeRuntime(await navigator.storage.getDirectory(), files));
+}
+
+function extractRuntime(root, file, report, signal) {
+  report('Checking the runtime ZIP…');
+  return withZipEntries(file, signal, async entries => {
+    if (entries.length !== 2 || !entries.some(entry => entry.path === 'cricket07.js') ||
+        !entries.some(entry => wasmName.test(entry.path))) {
+      throw new Error('The runtime ZIP must contain cricket07.js and its matching WASM file at the ZIP root.');
+    }
+    const totalSize = entries.reduce((sum, entry) => sum + entry.size, 0);
+    if (!Number.isSafeInteger(totalSize) || totalSize > maxRuntimeBytes ||
+        entries.some(entry => !Number.isSafeInteger(entry.size) || entry.size < 1)) {
+      throw new Error('The extracted runtime exceeds its size limit or is incomplete.');
+    }
+    await requireSpace(totalSize);
+    const files = [];
+    for (const entry of entries) {
+      const parts = [];
+      await entry.write({ write: chunk => parts.push(chunk.slice()) }, () => {});
+      files.push(new File(parts, entry.path));
+    }
+    await storeRuntime(root, files, signal);
+  });
+}
+
+export function downloadRuntime(report, signal) {
+  return downloadArchive('runtime', '/api/runtime-download', maxRuntimeBytes, extractRuntime, report, signal);
 }
 
 export async function installedRuntime() {

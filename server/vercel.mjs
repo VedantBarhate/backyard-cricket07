@@ -5,7 +5,7 @@ import { createVercelFederationHandlers } from 'backyard-connect/adapters/vercel
 import { createBackend, createPassphraseVerifier } from 'backyard-connect/core/server';
 import manifest from '../package.json' with { type: 'json' };
 import { createAccess } from './access.mjs';
-import { createDownloadRoute } from './download.mjs';
+import { createDownloadRoute, hostedRuntimeArchiveId, hostedSignerUrl } from './download.mjs';
 
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const unavailable = () => json({ error: 'configuration-unavailable' }, 503);
@@ -52,13 +52,18 @@ export async function createVercelRoutes(env = process.env) {
     roomsBackend: rooms.backend, federationBackend: federation?.backend,
   });
   const fed = federation && createVercelFederationHandlers(federation.sdkEnv);
-  const download = createDownloadRoute({ origin, authorize: access.authorized, env });
-  const config = { ownerEnabled: true, enabled: Boolean(fed), trustedOrigins, browserRuntime: true, downloadEnabled: Boolean(download) };
+  const useHostedSigner = !env.DOWNLOAD_SIGNER_URL?.trim() || env.DOWNLOAD_SIGNER_URL.trim() === hostedSignerUrl;
+  const downloadOptions = { origin, authorize: access.authorized, env, vercelIdentity: env.VERCEL_ENV === 'production' };
+  const download = createDownloadRoute(downloadOptions);
+  const runtimeArchiveId = env.DOWNLOAD_RUNTIME_ARCHIVE_ID?.trim() ?? (useHostedSigner ? hostedRuntimeArchiveId : '');
+  const runtimeDownload = createDownloadRoute({ ...downloadOptions, archiveId: runtimeArchiveId });
+  const config = { ownerEnabled: true, enabled: Boolean(fed), trustedOrigins, browserRuntime: true,
+    downloadEnabled: Boolean(download), runtimeDownloadEnabled: Boolean(runtimeDownload) };
   const routes = new Map([
     ['config', request => request.method === 'GET' ? json(config) : json({ error: 'method-not-allowed' }, 405)],
     ['rooms', access.rooms], ['federation', fed?.local], ['federation-peer', fed?.remote],
     ['owner', access.ownerStatus], ['guest-access', access.grantGuest], ['runtime-access', access.runtimeStatus],
-    ['download', download],
+    ['download', download], ['runtime-download', runtimeDownload],
   ]);
   return async request => {
     const url = new URL(request.url);
