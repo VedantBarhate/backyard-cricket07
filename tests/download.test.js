@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createDownloadRoute, hostedSignerUrl } from '../server/download.mjs';
 import { createVercelRoutes } from '../server/vercel.mjs';
 
-const origin = 'https://cricket.example';
+const origin = 'https://cricket.example.com';
 const signer = 'https://signer.example/api/download';
 const token = 'x'.repeat(43);
 const archiveId = 'cricket07-lite-v1';
@@ -100,24 +100,36 @@ test('the hosted broker defaults to the central URL and forwards Vercel identity
   assert.equal(requests[1][1].headers.Authorization, 'Bearer ' + token);
 });
 
-test('the Vercel gateway supports Marketplace config and keeps runtime routes protected', async () => {
+test('the Vercel gateway enables invitation-only Federation and keeps runtime routes protected', async () => {
   const env = {
-    VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: 'cricket.example',
+    VERCEL_ENV: 'production', VERCEL_PROJECT_PRODUCTION_URL: new URL(origin).hostname,
     BACKYARD_OWNER_PASSPHRASE: 'test passphrase for the gateway',
     KV_REST_API_URL: 'https://registry.example', KV_REST_API_TOKEN: 'fixture-token',
-    BACKYARD_FEDERATION_PEER_ORIGINS: 'https://second-cricket.example',
     DOWNLOAD_SIGNER_URL: signer, DOWNLOAD_SIGNER_TOKEN: token,
   };
   const handler = await createVercelRoutes(env);
   const get = route => handler(new Request(origin + '/api/cricket?route=' + route));
   assert.deepEqual(await (await get('config')).json(), { ownerEnabled: true, enabled: true,
-    trustedOrigins: ['https://second-cricket.example'], browserRuntime: true, downloadEnabled: true, runtimeDownloadEnabled: false });
+    browserRuntime: true, downloadEnabled: true, runtimeDownloadEnabled: false });
+  const peer = 'https://fork.example.com';
+  const preflight = requesting => new Request(origin + '/api/cricket?route=federation-peer', {
+    method: 'OPTIONS', headers: { origin: requesting, 'access-control-request-method': 'POST',
+      'access-control-request-headers': 'content-type,authorization' },
+  });
+  const allowed = await handler(preflight(peer));
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('Access-Control-Allow-Origin'), peer);
+  assert.equal((await handler(preflight('http://127.0.0.1:8007'))).status, 403);
   assert.deepEqual(await (await get('owner')).json(), { authorized: false });
   assert.equal((await get('runtime-access')).status, 401);
   assert.equal((await get('download')).status, 405);
   assert.equal((await get('runtime-download')).status, 503);
   assert.equal((await get('unknown')).status, 404);
-  const withRuntime = await createVercelRoutes({ ...env, DOWNLOAD_RUNTIME_ARCHIVE_ID: 'cricket07-runtime-v1' });
+  const withRuntime = await createVercelRoutes({ ...env, DOWNLOAD_RUNTIME_ARCHIVE_ID: 'cricket07-runtime-v1',
+    BACKYARD_FEDERATION_PEER_ORIGINS: 'https://old-peer.example.com',
+    BACKYARD_FEDERATION_ALLOWED_ORIGINS: 'https://old-peer.example.com',
+  });
+  assert.equal((await withRuntime(preflight(peer))).status, 204);
   assert.equal((await (await withRuntime(new Request(origin + '/api/cricket?route=config'))).json()).runtimeDownloadEnabled, true);
   assert.equal((await withRuntime(new Request(origin + '/api/cricket?route=runtime-download', {
     method: 'POST', headers: { origin },
@@ -125,6 +137,7 @@ test('the Vercel gateway supports Marketplace config and keeps runtime routes pr
   const { DOWNLOAD_SIGNER_URL, DOWNLOAD_SIGNER_TOKEN, ...forkEnv } = env;
   const fork = await createVercelRoutes(forkEnv);
   const forkConfig = await (await fork(new Request(origin + '/api/cricket?route=config'))).json();
+  assert.equal(forkConfig.enabled, true);
   assert.equal(forkConfig.downloadEnabled, true);
   assert.equal(forkConfig.runtimeDownloadEnabled, true);
 });

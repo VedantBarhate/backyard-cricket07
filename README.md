@@ -20,7 +20,7 @@ Both players need matching game files and runtimes. In either multiplayer mode, 
 2. Connect an **Upstash Redis** database to the project’s **Production** environment through the Vercel Marketplace. [Vercel and Upstash integration](https://upstash.com/docs/redis/howto/vercelintegration)
 3. Set `BACKYARD_OWNER_PASSPHRASE` in **Production** to a private value of at least 12 characters. Deploy and open the stable production URL. If you use a custom domain, set `BACKYARD_PUBLIC_ORIGIN` to the exact HTTPS origin, such as `https://cricket.example.com`.
 
-For **Connect Backyards**, set `BACKYARD_FEDERATION_PEER_ORIGINS` on each deployment to the exact HTTPS origin of the other. Use a comma-separated list for multiple peers. The environment template also lists optional TURN settings. [.env.example](.env.example)
+**Connect Backyards** is available with this setup. The Smart Room Code tells the joining browser which host site to contact. Both sites use their stable production URLs. The environment template lists optional TURN settings for connections that need a relay. [.env.example](.env.example)
 
 ### Enable one-click installation
 
@@ -43,7 +43,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Set `BACKYARD_BROWSER_RUNTIME=1` to use the hosted-style browser runtime picker locally. To run Connect Backyards between two local instances, configure separate ports and allow each instance’s origin on the other. [Local Federation setup](docs/stages/stage-05-report.md#local-launch)
+Set `BACKYARD_BROWSER_RUNTIME=1` to use the hosted-style browser runtime picker locally. To run Connect Backyards between two local instances, use separate ports and passphrases, then share the Smart Room Code. [Local Federation setup](docs/stages/stage-05-report.md#local-launch)
 
 | Optional local folder | Purpose |
 | --- | --- |

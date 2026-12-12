@@ -19,8 +19,6 @@ function httpsOrigin(value) {
 export async function createVercelRoutes(env = process.env) {
   const origin = httpsOrigin(env.BACKYARD_PUBLIC_ORIGIN ??
     (env.VERCEL_ENV === 'production' && env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + env.VERCEL_PROJECT_PRODUCTION_URL : ''));
-  const trustedOrigins = [...new Set((env.BACKYARD_FEDERATION_PEER_ORIGINS ?? '').split(',')
-    .map(value => value.trim()).filter(Boolean).map(httpsOrigin))].filter(peer => peer !== origin);
   const passphrase = env.BACKYARD_OWNER_PASSPHRASE;
   const manualRedis = env.UPSTASH_REDIS_REST_URL || env.UPSTASH_REDIS_REST_TOKEN;
   const url = manualRedis ? env.UPSTASH_REDIS_REST_URL : env.KV_REST_API_URL;
@@ -39,29 +37,28 @@ export async function createVercelRoutes(env = process.env) {
         ...env, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token,
         BACKYARD_OWNER_VERIFIER: ownerPassphraseVerifier, BACKYARD_GUEST_TOKEN_KEY: guestTokenKey,
         BACKYARD_REDIS_NAMESPACE: namespace, BACKYARD_ROOMS_ORIGIN: origin, BACKYARD_FEDERATION_ORIGIN: origin,
-        BACKYARD_FEDERATION_ALLOWED_ORIGINS: trustedOrigins.join(','),
+        // Smart Room Codes discover peers even when an older deployment still has an allowlist variable.
+        BACKYARD_FEDERATION_ALLOWED_ORIGINS: undefined,
         BACKYARD_APPLICATION_ID: 'backyard-cricket07', BACKYARD_APPLICATION_VERSION: manifest.version,
       },
     };
   };
-  const [rooms, federation] = await Promise.all([
-    buildModel('rooms'), trustedOrigins.length ? buildModel('federation') : undefined,
-  ]);
+  const [rooms, federation] = await Promise.all([buildModel('rooms'), buildModel('federation')]);
   const access = createAccess({
     origin, rooms: createVercelRoomsHandler(rooms.sdkEnv),
-    roomsBackend: rooms.backend, federationBackend: federation?.backend,
+    roomsBackend: rooms.backend, federationBackend: federation.backend,
   });
-  const fed = federation && createVercelFederationHandlers(federation.sdkEnv);
+  const fed = createVercelFederationHandlers(federation.sdkEnv);
   const useHostedSigner = !env.DOWNLOAD_SIGNER_URL?.trim() || env.DOWNLOAD_SIGNER_URL.trim() === hostedSignerUrl;
   const downloadOptions = { origin, authorize: access.authorized, env, vercelIdentity: env.VERCEL_ENV === 'production' };
   const download = createDownloadRoute(downloadOptions);
   const runtimeArchiveId = env.DOWNLOAD_RUNTIME_ARCHIVE_ID?.trim() ?? (useHostedSigner ? hostedRuntimeArchiveId : '');
   const runtimeDownload = createDownloadRoute({ ...downloadOptions, archiveId: runtimeArchiveId });
-  const config = { ownerEnabled: true, enabled: Boolean(fed), trustedOrigins, browserRuntime: true,
+  const config = { ownerEnabled: true, enabled: true, browserRuntime: true,
     downloadEnabled: Boolean(download), runtimeDownloadEnabled: Boolean(runtimeDownload) };
   const routes = new Map([
     ['config', request => request.method === 'GET' ? json(config) : json({ error: 'method-not-allowed' }, 405)],
-    ['rooms', access.rooms], ['federation', fed?.local], ['federation-peer', fed?.remote],
+    ['rooms', access.rooms], ['federation', fed.local], ['federation-peer', fed.remote],
     ['owner', access.ownerStatus], ['guest-access', access.grantGuest], ['runtime-access', access.runtimeStatus],
     ['download', download], ['runtime-download', runtimeDownload],
   ]);

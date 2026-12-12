@@ -33,11 +33,11 @@ async function ports() {
   }
 }
 
-async function listen(port, peer, passphrase, runtime) {
+async function listen(port, passphrase, runtime) {
   const processHandle = spawn(process.execPath, ['server/local.mjs'], {
     cwd: project, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, BACKYARD_RUNTIME_DIR: runtime, BACKYARD_OWNER_PASSPHRASE: passphrase,
-      BACKYARD_FEDERATION_PEER_ORIGINS: peer, BACKYARD_LOCAL_PORT: String(port) },
+      BACKYARD_LOCAL_PORT: String(port) },
   });
   children.push(processHandle);
   let timer;
@@ -174,7 +174,7 @@ try {
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const serverPorts = await ports();
   const origins = serverPorts.map(port => 'http://127.0.0.1:' + port);
-  await Promise.all(serverPorts.map((port, index) => listen(port, origins[1 - index], passphrases[index], runtime)));
+  await Promise.all(serverPorts.map((port, index) => listen(port, passphrases[index], runtime)));
   browser = await chromium.launch({ channel: 'chrome', headless: !realGame, args: ['--allow-loopback-in-peer-connection'] });
   const contexts = await Promise.all([browser.newContext({ viewport: { width: 1360, height: 900 } }),
     browser.newContext({ viewport: { width: 1360, height: 900 } }),

@@ -45,10 +45,10 @@ function invitationCode(input) {
 
 export async function mountRooms({ config, startGame, checkBrowser, gameDir, lockInstalledFiles, readInstallation, importGame, importZip,
   removeGame, downloadGame, downloadRuntime, runtime, show }) {
-  const { ownerEnabled, enabled, trustedOrigins } = config;
+  const { ownerEnabled, enabled } = config;
   const peer = { maxPayloadBytes: 8 * 1024, maxBufferedBytes: 24 * 1024 };
   const rooms = createRoomsClient({ peer });
-  const federation = enabled && createFederationClient({ peer, trustedOrigins, allowLoopbackHttp: location.protocol === 'http:' });
+  const federation = enabled && createFederationClient({ peer, allowLoopbackHttp: location.protocol === 'http:' });
   const clients = { rooms, federation };
   const install = byId('install-card');
   const folder = byId('folder');
@@ -82,7 +82,6 @@ export async function mountRooms({ config, startGame, checkBrowser, gameDir, loc
   const notice = sessionStorage.getItem(noticeKey);
   if (notice) sessionStorage.removeItem(noticeKey);
   for (const button of document.querySelectorAll('[data-create="federation"], [data-join="federation"]')) button.disabled = !federation;
-  byId('connect-unavailable').hidden = Boolean(federation);
   byId('paste-code').hidden = typeof navigator.clipboard?.readText !== 'function';
 
   function renderInstall() {

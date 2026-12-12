@@ -22,14 +22,6 @@ const passphrase = process.env.BACKYARD_OWNER_PASSPHRASE;
 const port = Number(process.env.BACKYARD_LOCAL_PORT ?? 8007);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid BACKYARD_LOCAL_PORT.');
 if (passphrase && passphrase.length < 12) throw new Error('Set BACKYARD_OWNER_PASSPHRASE to at least 12 characters.');
-const remoteOrigins = [...new Set((process.env.BACKYARD_FEDERATION_PEER_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean))];
-for (const value of remoteOrigins) {
-  const url = URL.parse(value);
-  if (!url || url.origin !== value || url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) || !url.port) {
-    throw new Error('Federation peers must be exact HTTP loopback origins with explicit ports.');
-  }
-}
-const federationEnabled = Boolean(passphrase && remoteOrigins.length);
 async function hashFile(filename) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
@@ -65,7 +57,7 @@ if (!browserRuntime) {
 const protectedRuntime = new Set(['/runtime-id', '/build/cricket07.js', '/build/cricket07.wasm']);
 
 const roomsStore = passphrase ? createMemoryStore() : undefined;
-const federationStore = federationEnabled ? createMemoryStore() : undefined;
+const federationStore = passphrase ? createMemoryStore() : undefined;
 const ownerPassphraseVerifier = passphrase ? await createPassphraseVerifier(passphrase) : undefined;
 const backendFor = store => store && createBackend({ store, ownerPassphraseVerifier, guestTokenKey: createGuestTokenKey() });
 const roomsBackend = backendFor(roomsStore);
@@ -96,7 +88,7 @@ const server = createServer(async (incoming, outgoing) => {
   outgoing.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   outgoing.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   outgoing.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  const peers = federationEnabled ? ` ${remoteOrigins.join(' ')}` : '';
+  const peers = federationStore ? ' http://127.0.0.1:* http://localhost:*' : '';
   const storage = process.env.DOWNLOAD_SIGNER_URL ? ' https://t3.storage.dev https://*.t3.storage.dev' : '';
   outgoing.setHeader('Content-Security-Policy', `connect-src 'self'${peers}${storage}; worker-src 'self'`);
   outgoing.setHeader('Cache-Control', 'no-store');
@@ -158,7 +150,7 @@ server.listen(port, '127.0.0.1', () => {
     const rooms = roomsBackend && createRoomsHandler({ backend: roomsBackend, store: roomsStore, origin, rateLimitSubject });
     const federation = federationBackend && createFederationHandlers({
       backend: federationBackend, store: federationStore, origin, rateLimitSubject,
-      appId: 'backyard-cricket07', appVersion: manifest.version, allowedRemoteOrigins: remoteOrigins, allowLoopbackHttp: true,
+      appId: 'backyard-cricket07', appVersion: manifest.version, allowLoopbackHttp: true,
     });
     const access = createAccess({ origin, rooms, roomsBackend, federationBackend });
     const downloadOptions = { origin, authorize: access.authorized };
@@ -166,8 +158,7 @@ server.listen(port, '127.0.0.1', () => {
     const runtimeDownload = browserRuntime && createDownloadRoute({ ...downloadOptions,
       archiveId: process.env.DOWNLOAD_RUNTIME_ARCHIVE_ID?.trim() ?? '' });
     const federationConfig = Buffer.from(JSON.stringify({
-      ownerEnabled: Boolean(passphrase), enabled: federationEnabled,
-      trustedOrigins: federationEnabled ? remoteOrigins : [], browserRuntime, downloadEnabled: Boolean(download),
+      ownerEnabled: Boolean(passphrase), enabled: Boolean(federation), browserRuntime, downloadEnabled: Boolean(download),
       runtimeDownloadEnabled: Boolean(runtimeDownload),
     }));
     const routes = new Map([

@@ -19,11 +19,12 @@ async function fixture(t, federated) {
     guestTokenKey: createGuestTokenKey(), policy: { invitationMs: 1000, roomMs: 60_000 } });
   const options = { origin, backend, store, now, rateLimitSubject: () => 'fixture' };
   const federation = federated && createFederationHandlers({ ...options, allowLoopbackHttp: true,
-    allowedRemoteOrigins: [peerOrigin], appId: 'backyard-cricket07', appVersion: '0.1.0' });
+    appId: 'backyard-cricket07', appVersion: '0.1.0' });
   const handler = federation ? federation.local : createRoomsHandler(options);
   const endpoint = `${origin}/api/${federated ? 'federation' : 'rooms'}`;
   const request = (url, source, body, extra) => new Request(url, { method: 'POST',
     headers: { origin: source, 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) });
+  const callPeer = federation && ((source, body, extra) => federation.remote(request(`${endpoint}/peer`, source, body, extra)));
   const login = await handler(request(endpoint, origin, { action: 'login', passphrase }));
   assert.equal(login.status, 200);
   const cookie = login.headers.getSetCookie()[0].split(';')[0];
@@ -35,10 +36,10 @@ async function fixture(t, federated) {
     const proof = createAdmissionRetryProof();
     if (!federation) return handler(request(endpoint, origin, { action: 'join', code, proof }));
     const invite = decodeSmartRoomCode(code, true);
-    return federation.remote(request(`${endpoint}/peer`, source, { action: 'join', roomId: invite.roomId,
-      invite: invite.invite, compatibility: invite.compatibility, proof, ...overrides }));
+    return callPeer(source, { action: 'join', roomId: invite.roomId,
+      invite: invite.invite, compatibility: invite.compatibility, proof, ...overrides });
   }
-  return { room, invitation, call, join, advance: ms => { time += ms; } };
+  return { room, invitation, call, callPeer, join, advance: ms => { time += ms; } };
 }
 
 for (const mode of ['Rooms', 'Federation']) {
@@ -65,9 +66,15 @@ test('invalid and incompatible admission requests leave the valid invitation usa
   const federation = await fixture(t, true);
   const code = federation.invitation.code;
   const { compatibility } = decodeSmartRoomCode(code, true);
-  assert.equal((await federation.join(code, { source: 'http://127.0.0.1:31002' })).status, 403);
+  assert.equal((await federation.join(code, { source: 'http://fork.example.com' })).status, 403);
   const incompatible = await federation.join(code, { overrides: { compatibility: { ...compatibility, appVersion: '9.0.0' } } });
   assert.equal(incompatible.status, 409);
   assert.equal((await incompatible.json()).error, 'incompatible');
-  assert.equal((await federation.join(code)).status, 201);
+  const admitted = await federation.join(code);
+  assert.equal(admitted.status, 201);
+  const { token, generation } = await admitted.json();
+  const sync = { action: 'sync', roomId: federation.room.roomId, generation, cursor: 0 };
+  const authorization = 'Bearer ' + token;
+  assert.equal((await federation.callPeer('http://127.0.0.1:31002', sync, { authorization })).status, 401);
+  assert.equal((await federation.callPeer(peerOrigin, sync, { authorization })).status, 200);
 });

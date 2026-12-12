@@ -116,7 +116,7 @@ Release one Backyard Cricket 07 app with **both Backyard Connect Rooms and Feder
 | Mode | Host and guest workflow | Game files |
 | --- | --- | --- |
 | **Shared Backyard** (Rooms) | An authenticated owner creates a match and shares a code or invitation link. The guest opens the host's site and joins without an owner passphrase or deployment of their own. | Each browser keeps its own copy in the host site's OPFS. A browser visiting a different host origin needs its own installation there. |
-| **Connect Backyards** (Federation) | Each player authenticates on their own compatible deployment. The host creates a Smart Room Code and the guest enters it on their own site. | Each player can reuse their own origin's installation across Connect Backyards matches. |
+| **Connect Backyards** (Federation) | Each player authenticates on their own compatible deployment. The host creates a Smart Room Code and the guest enters it on their own site. The code supplies the host origin and room invitation. | Each player can reuse their own origin's installation across Connect Backyards matches. |
 
 Both modes share the game UI, compatibility checks, deterministic engine, and transport adapter through the SDK's `RoomSession` interface. Use distinct room creation and admission flows with the corresponding SDK server handlers. Stage 4 implements Rooms first. Stage 5 adds Federation to the same app and regression-tests Rooms. The game engine and its per-frame transport requirements are the same in both modes.
 
@@ -139,6 +139,8 @@ Backyard Connect Federation <--- Smart Room Code ---> Federation
 ```
 
 The diagram is conceptual. Each independent deployment has its own configuration and backend. Verify the released SDK's actual allocation of admission, signaling, invitation validation, seat roles and cross-origin coordination. Do not design a second Smart Room Code protocol.
+
+Provision Rooms and Federation together on configured deployments. Federation uses Smart Room Codes to discover the host site. The SDK validates the invitation and application compatibility, and binds the guest credential to the joining origin. Fork owners can use this flow with the standard deployment settings.
 
 Solo play and both multiplayer modes with manually imported game files require no central Backyard-operated service or shared game server. An optional signer for shared asset downloads is described in [§8.4](#84-deferred-automatic-game-downloads-with-tigris). Vercel and Upstash are the proposed hosting and coordination services. Verify plan limits, terms, and build constraints before publishing cost expectations. Verify the released SDK's TURN support, provider configuration, and behavior on restrictive networks.
 

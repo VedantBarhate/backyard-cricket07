@@ -20,7 +20,7 @@ const downloadOrigin = 'https://fixture.t3.storage.dev';
 const child = spawn(process.execPath, ['server/local.mjs'], {
   cwd: project, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
   env: { ...process.env, BACKYARD_LOCAL_PORT: '0', BACKYARD_BROWSER_RUNTIME: '1', BACKYARD_OWNER_PASSPHRASE: passphrase,
-    BACKYARD_FEDERATION_PEER_ORIGINS: '', DOWNLOAD_SIGNER_URL: 'https://signer.example/api/download',
+    DOWNLOAD_SIGNER_URL: 'https://signer.example/api/download',
     DOWNLOAD_SIGNER_TOKEN: 'x'.repeat(43), DOWNLOAD_RUNTIME_ARCHIVE_ID: 'cricket07-runtime-v1' },
 });
 const exit = once(child, 'exit');
