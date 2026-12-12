@@ -4,7 +4,7 @@ Backyard Cricket 07 is a self-hostable browser app for playing Cricket 07 solo o
 
 ## Play
 
-Open your deployment in Chrome and select **Unlock Backyard**. On an approved deployment, **Download Game** installs the game files and browser runtime in one step. You can also use **Choose a folder** or **Import ZIP** for authorized game files and **Choose runtime folder** for a compatible `cricket07.js` and `cricket07*.wasm` pair. The browser keeps both installations for that site and profile.
+Open your deployment in Chrome and select **Unlock Backyard**. Where shared downloads are enabled, **Download Game** installs the game files and browser runtime in one step. You can also use **Choose a folder** or **Import ZIP** for authorized game files and **Choose runtime folder** for a compatible `cricket07.js` and `cricket07*.wasm` pair. The browser keeps both installations for that site and profile.
 
 | Mode | How to play |
 | --- | --- |
@@ -24,11 +24,11 @@ For **Connect Backyards**, set `BACKYARD_FEDERATION_PEER_ORIGINS` on each deploy
 
 ### Enable one-click installation
 
-The shared installer uses Vercel’s deployment identity. On your Cricket project, enable **Secure Backend Access with OIDC Federation** under **Settings → Security**. Give the signer maintainer your production URL, Vercel **Project ID**, **Team ID**, and **team slug** for one-time approval. Approved forks use the built-in signer URL and archive IDs. [Vercel deployment identity](https://vercel.com/docs/oidc) · [Find your Project ID](https://vercel.com/docs/project-configuration/general-settings#project-id) · [Find your Team ID](https://vercel.com/docs/accounts#find-your-team-id)
+The shared installer uses Vercel’s production deployment identity. Make sure **Secure Backend Access with OIDC Federation** is enabled under **Settings → Security** on your Cricket project. Once the shared signer enables automatic access for the game and runtime archives, Vercel forks can use the defaults without contacting the maintainer or adding download-specific environment variables. [Vercel deployment identity](https://vercel.com/docs/oidc)
 
-After approval, unlock the site and select **Download Game**. The browser downloads and verifies the game and runtime archives directly from private Tigris storage. If game files are already installed, **Download Runtime** finishes setup without downloading the game ZIP again. Invited guests can install from their match lobby, and manual imports remain available.
+Unlock the site and select **Download Game**. The browser downloads and verifies the game and runtime archives directly from private Tigris storage. If game files are already installed, **Download Runtime** finishes setup without downloading the game ZIP again. Invited guests can install from their match lobby, and manual imports remain available.
 
-The shared signer runs in the separate private `backyard-cricket07-download-api` repository and Vercel project. The signer maintainer registers the authorized archives, grants project access, and configures browser access to the signed storage responses. Tigris credentials stay in the signer’s server-side environment. Custom deployments can use the `DOWNLOAD_*` overrides in the environment template. [Signer architecture](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris) · [.env.example](.env.example)
+The shared signer runs in the separate private `backyard-cricket07-download-api` repository and Vercel project. Its maintainer selects which authorized archives are available automatically and configures browser access to the signed storage responses. Tigris credentials stay in the signer’s server-side environment. Custom deployments can use the `DOWNLOAD_*` overrides in the environment template. [Signer architecture](cricket_context.md#84-deferred-automatic-game-downloads-with-tigris) · [.env.example](.env.example)
 
 ## Run locally
 

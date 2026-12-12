@@ -216,16 +216,16 @@ Tigris supports large archives and programmatically issued pre-signed URLs throu
 
 The private GitHub repository is `backyard-cricket07-download-api`. Keep its independent Git working copy in `backyard-cricket07/backyard-download-api/` for local development. The public Cricket repository ignores `/backyard-download-api/`. The API maintains its own Git history, README, ignore rules, environment template, dependency manifest and lockfile, and Vercel configuration. [Private download API repository](https://github.com/VedantBarhate/backyard-cricket07-download-api)
 
-The owner maintains the signer as a separate project on their Vercel account and controls the Tigris bucket. Import the private API repository into that project using its own repository root and deploy it first with authorized archives. The Cricket code defaults to the central `/api/download` endpoint and the approved game and runtime archive IDs. The signer returns short-lived pre-signed GET URLs to approved Cricket deployments. [Hosted setup](README.md#enable-one-click-installation)
+The owner maintains the signer as a separate project on their Vercel account and controls the Tigris bucket. Import the private API repository into that project using its own repository root and deploy it first with authorized archives. The Cricket code defaults to the central `/api/download` endpoint and the approved game and runtime archive IDs. The signer returns short-lived pre-signed GET URLs to eligible deployments. [Hosted setup](README.md#enable-one-click-installation)
 
 The proposed layout has `api/download.ts`, modules under `src/` for auth, storage, rate limits, and configuration, plus `tests/`, `.env.example`, `.gitignore`, `package.json`, `vercel.json`, and `README.md`. Simplify the layout as appropriate. Use Tigris's `@tigrisdata/storage` SDK or an S3-compatible client. Verify the chosen client's signing interface and credential names before implementation.
 
 | Deployment | Configuration |
 | --- | --- |
-| Cricket 07 | An approved Vercel fork uses its built-in production OIDC identity. `DOWNLOAD_SIGNER_URL`, `DOWNLOAD_SIGNER_TOKEN`, `DOWNLOAD_ARCHIVE_ID`, and `DOWNLOAD_RUNTIME_ARCHIVE_ID` support manual and custom deployments. |
-| Central signer only | `TIGRIS_STORAGE_ACCESS_KEY_ID`, `TIGRIS_STORAGE_SECRET_ACCESS_KEY`, and `TIGRIS_STORAGE_BUCKET`. Configure authorized archive IDs and checksums, the project approval registry, persistent rate limits, and signed URL expiry. |
+| Cricket 07 | A Vercel fork uses its built-in production OIDC identity. `DOWNLOAD_SIGNER_URL`, `DOWNLOAD_SIGNER_TOKEN`, `DOWNLOAD_ARCHIVE_ID`, and `DOWNLOAD_RUNTIME_ARCHIVE_ID` support manual and custom deployments. |
+| Central signer only | `TIGRIS_STORAGE_ACCESS_KEY_ID`, `TIGRIS_STORAGE_SECRET_ACCESS_KEY`, and `TIGRIS_STORAGE_BUCKET`. `DOWNLOAD_AUTO_VERCEL_ARCHIVE_IDS` selects the archives available automatically to verified production projects. The signer also manages manual project grants, blocks, persistent rate limits, and signed URL expiry. |
 
-The fork setup is **Fork → Import into Vercel → Connect Redis and set the owner passphrase → Deploy → Request approval once → Download Game → Play**. The maintainer approves each project by its Vercel project and team identity. Fork owners and authorized visitors need no Tigris credentials or download-specific environment variables. Visitors use the Cricket site's authorization flow. [Vercel deployment identity](https://vercel.com/docs/oidc/reference)
+With automatic access enabled at the signer, the fork setup is **Fork → Import into Vercel → Connect Redis and set the owner passphrase → Deploy → Download Game → Play**. Vercel OIDC must be enabled on the Cricket project. Fork owners and authorized visitors need no Tigris credentials or download-specific environment variables. Visitors use the Cricket site's authorization flow. [Vercel deployment identity](https://vercel.com/docs/oidc/reference)
 
 #### Download and installation flow
 
@@ -242,7 +242,7 @@ Rooms and Federation share this installer, compatibility checks, and origin-loca
 #### Security requirements
 
 - The Cricket backend must verify player authorization before requesting a URL, including the deployment owner and guests with valid game access in Rooms or Federation. Allow authorized guests to install before the game-file compatibility check. Reject requests without valid owner or guest authorization so the backend cannot become an open proxy for its private token.
-- The central signer requires `Authorization: Bearer` over HTTPS. Verify Vercel's JWT signature and its issuer, audience, subject, production environment, and approved team and project identity. The signer registry controls archive grants and expiry per deployment. For manual tokens, store hashes in the signer registry and support individual expiration, rotation, and revocation. Keep tokens out of frontend bundles and Git.
+- The central signer requires `Authorization: Bearer` over HTTPS. Verify Vercel's JWT signature, expiry, issuer, audience, subject, production environment, and team and project claims. A configured automatic grant applies to verified production projects for the selected archive IDs, including projects outside the Cricket fork network. Explicit grants and project blocks take precedence. For manual tokens, store hashes in the signer registry and support individual expiration, rotation, and revocation. Keep tokens out of frontend bundles and Git.
 - Enforce per-deployment issuance limits and a global signing request limit using persistent counters shared by serverless instances. Validate requests and record safe diagnostic details, such as outcome and deployment ID, without logging credentials, tokens, or signed URLs and their query strings. Return URL responses with `Cache-Control: no-store`.
 - Use least-privilege, read-only Tigris credentials scoped to approved objects. Resolve approved archive IDs to a fixed server-side allowlist. Reject caller-supplied bucket names or raw object paths. Keep storage credentials in the central signer's server-side environment.
 - Configure and test CORS for direct Tigris downloads under COOP/COEP. Treat CORS as a browser policy and enforce authentication and authorization server-side on every signing request. Signed URLs are temporary bearer credentials that can be shared or reused until expiry. Limiting URL issuance or revoking a deployment token does not prevent use of a previously issued URL before it expires.
@@ -362,7 +362,7 @@ Advance one stage at a time. Each stage requires a short plan, owner approval be
 
 1. Define the signer contract and build and test the signer in its private repository. Deploy it as its own Vercel project when it is ready, with Tigris credentials stored exclusively in that project's server-side environment.
 2. In parallel, decide how fresh Cricket deployments will obtain a compatible, authorized runtime. Deploy the public Cricket app separately and verify owner and guest access, browser headers, manual folder and ZIP import, and both multiplayer modes across networks.
-3. Deploy the signer's Vercel identity support and enroll the Cricket production project centrally. Test player authorization, signer authorization, rate limits, and the OPFS installation flow end to end.
+3. Deploy the signer's Vercel identity support and configure which authorized archives it makes available automatically. Test player authorization, signer authorization, rate limits, and the OPFS installation flow end to end.
 4. Verify a fresh fork, finish setup and release documentation, and enable automatic downloads only for authorized archives.
 
 ### 10.1 Stage 1 — original investigation instructions
